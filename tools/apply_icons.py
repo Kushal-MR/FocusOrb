@@ -51,17 +51,17 @@ def generate_icons(source_image, res_dir):
         print(f"Generated {size}x{size} for {density} in {res_dir}")
 
 # Paths are resolved relative to this script, so it works wherever the repo lives.
-# Usage: python apply_icons.py [path/to/source.png]   (default: art/icon_source.png)
-ROOT = Path(__file__).resolve().parent
+# Usage: python tools/apply_icons.py [path/to/source.png]   (default: art/icon_source.png)
+ROOT = Path(__file__).resolve().parent.parent  # repo root: this script lives in tools/
 source_img = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "art" / "icon_source.png"
-app_res = ROOT / "app" / "src" / "main" / "res"
-phone_res = ROOT / "focusorb" / "src" / "main" / "res"
+watch_res = ROOT / "android" / "watch" / "src" / "main" / "res"
+phone_res = ROOT / "android" / "phone" / "src" / "main" / "res"
 
 if not source_img.is_file():
     sys.exit(f"Source image not found: {source_img}")
 
 print("Generating for watch app...")
-generate_icons(source_img, app_res)
+generate_icons(source_img, watch_res)
 
 print("Generating for phone app...")
 generate_icons(source_img, phone_res)
