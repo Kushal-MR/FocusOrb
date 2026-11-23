@@ -20,5 +20,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "FocusOrb"
-include(":app")
-include(":focusorb")
+include(":watch")
+include(":phone")

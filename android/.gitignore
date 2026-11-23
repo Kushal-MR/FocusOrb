@@ -1,0 +1,10 @@
+# Gradle + Android build output
+.gradle/
+build/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Machine-specific (path to your Android SDK)
+local.properties

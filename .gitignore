@@ -1,15 +1,24 @@
+# ── Repo-wide ──────────────────────────────────────────────
+# Each part of the monorepo has its own .gitignore for its toolchain
+# (android/.gitignore, later backend/ and ml/). This file is only for
+# things that apply everywhere.
+
+# IDE + OS
+.idea/
+.vscode/
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
 .DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+Thumbs.db
+
+# Secrets — never commit these (device tokens, DB passwords)
+.env
+*.env.local
+
+# Python (ml/, tools/)
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# Stray build output at the repo root from before the restructure
+/build/

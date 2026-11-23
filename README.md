@@ -50,4 +50,18 @@ Download both APKs from the [latest release](https://github.com/Kushal-MR/FocusO
 
 > **Usage access greyed out?** Android 13+ restricts it for apps installed from a downloaded APK. Open FocusOrb's App info, tap ⋮ → **Allow restricted settings**, then grant it.
 
-To build from source, open the project in Android Studio and run the `app` module (watch) and the `focusorb` module (phone).
+To build from source, open the **`android/`** folder in Android Studio and run the `watch` module on the watch and the `phone` module on the phone. From a terminal: `cd android` then `./gradlew assembleDebug`.
+
+## Where it's going
+
+FocusOrb is growing into a self-hosted focus, habits and sleep system: the phone syncs sleep and heart rate from Health Connect, logs habits from NFC tag taps, and uploads everything to a Spring Boot + PostgreSQL backend. On top of that sit a web dashboard and an ML model that estimates sleep stages from heart rate. See [docs/architecture.md](docs/architecture.md).
+
+| Folder | What | Status |
+|---|---|---|
+| [`android/watch`](android/watch) | Wear OS focus timer | ✅ shipped |
+| [`android/phone`](android/phone) | Focus shield; next: Health Connect sync, NFC, upload queue | ✅ shield shipped · 🚧 sync planned |
+| [`backend/`](backend) | Spring Boot (Java) + PostgreSQL ingestion and read API | 📝 planned |
+| [`dashboard/`](dashboard) | Web UI for sleep, heart rate and habits | 📝 planned |
+| [`ml/`](ml) | Sleep-stage model and habit ↔ sleep insights (Python) | 📝 planned |
+| [`docs/`](docs) | Architecture notes, screenshots | |
+| [`tools/`](tools) | `apply_icons.py` — regenerates both apps' launcher icons from `art/` | |
