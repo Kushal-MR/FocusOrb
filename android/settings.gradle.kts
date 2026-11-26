@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 rootProject.name = "FocusOrb"
 include(":watch")
 include(":phone")
+include(":spike-healthconnect")
