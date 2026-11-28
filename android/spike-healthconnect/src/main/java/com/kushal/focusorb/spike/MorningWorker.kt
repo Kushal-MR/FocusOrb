@@ -6,7 +6,9 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import org.json.JSONObject
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
@@ -22,7 +24,18 @@ import java.util.concurrent.TimeUnit
 class MorningWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        Reporter(applicationContext).morningCheck(mode = "background")
+        val reporter = try {
+            check(HealthReader.isAvailable(applicationContext)) { "Health Connect unavailable" }
+            Reporter(applicationContext)
+        } catch (e: Exception) {
+            // The provider can disappear after scheduling. Log even if no reader could be created.
+            Reporter.appendLog(applicationContext, JSONObject()
+                .put("runAt", Instant.now().toString())
+                .put("mode", "background")
+                .put("error", "${e::class.simpleName}: ${e.message}"))
+            return Result.success()
+        }
+        reporter.morningCheck(mode = "background")
         // Always "success": a failed read is logged as data. Returning failure
         // would only make WorkManager retry and clutter the log.
         return Result.success()

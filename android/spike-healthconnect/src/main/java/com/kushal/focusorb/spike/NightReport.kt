@@ -52,14 +52,28 @@ object NightReport {
         end = date.atTime(LocalTime.of(14, 0)).atZone(zone).toInstant(),
     )
 
-    fun sampleStats(times: List<Instant>, longGap: Duration = LONG_GAP): SampleStats {
+    fun inAnySpan(times: List<Instant>, spans: List<Span>): List<Instant> =
+        times.filter { time -> spans.any { time in it } }
+
+    fun sampleStats(times: List<Instant>, longGap: Duration = LONG_GAP): SampleStats =
+        statsForGroups(listOf(times), longGap)
+
+    fun sampleStats(times: List<Instant>, spans: List<Span>, longGap: Duration = LONG_GAP): SampleStats {
+        // Merge first so overlapping records cannot count the same sample twice.
+        val groups = mergeSpans(spans).map { span -> times.filter { it in span } }
+        return statsForGroups(groups, longGap)
+    }
+
+    private fun statsForGroups(groups: List<List<Instant>>, longGap: Duration): SampleStats {
         // Sort because Health Connect gives no ordering guarantee *across*
         // records, and distinct because two records can repeat a sample.
-        val sorted = times.distinct().sorted()
-
-        // zipWithNext pairs each element with the next: [a,b,c] → (a,b),(b,c).
-        // Each pair is one gap; we keep its start time alongside its length.
-        val gaps = sorted.zipWithNext { a, b -> a to Duration.between(a, b) }
+        var count = 0
+        val gaps = groups.flatMap { times ->
+            val sorted = times.distinct().sorted()
+            count += sorted.size
+            // Pair neighbours within each group so awake time never becomes a sampling gap.
+            sorted.zipWithNext { a, b -> a to Duration.between(a, b) }
+        }
 
         val largest = gaps.maxByOrNull { it.second }
         val lengths = gaps.map { it.second }.sorted()
@@ -67,7 +81,7 @@ object NightReport {
         val median = lengths.getOrNull(lengths.size / 2)
 
         return SampleStats(
-            count = sorted.size,
+            count = count,
             largestGap = largest?.second,
             largestGapAt = largest?.first,
             medianInterval = median,
@@ -79,10 +93,29 @@ object NightReport {
      * Gaps *between* sessions — the brief wake-ups that split one night into
      * several Health Connect records. Overlapping sessions count as zero gap.
      */
-    fun sessionGaps(sessions: List<Span>): List<Duration> =
-        sessions.sortedBy { it.start }.zipWithNext { a, b ->
-            Duration.between(a.end, b.start).let { if (it.isNegative) Duration.ZERO else it }
+    fun sessionGaps(sessions: List<Span>): List<Duration> {
+        val sorted = sessions.sortedBy { it.start }
+        var coveredUntil = sorted.firstOrNull()?.end ?: return emptyList()
+        return sorted.drop(1).map { session ->
+            val gap = Duration.between(coveredUntil, session.start).coerceAtLeast(Duration.ZERO)
+            // A nested session ends earlier but doesn't shorten the surrounding session.
+            coveredUntil = maxOf(coveredUntil, session.end)
+            gap
         }
+    }
+
+    fun mergeSpans(spans: List<Span>): List<Span> {
+        val merged = mutableListOf<Span>()
+        for (span in spans.sortedBy { it.start }) {
+            val last = merged.lastOrNull()
+            if (last == null || span.start > last.end) {
+                merged.add(span)
+            } else {
+                merged[merged.lastIndex] = Span(last.start, maxOf(last.end, span.end))
+            }
+        }
+        return merged
+    }
 
     /** Earliest start → latest end: the whole night, wake-ups included. */
     fun envelope(sessions: List<Span>): Span? =

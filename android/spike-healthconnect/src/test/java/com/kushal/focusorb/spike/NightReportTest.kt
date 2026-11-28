@@ -62,6 +62,44 @@ class NightReportTest {
     }
 
     @Test
+    fun `a nested session cannot open a gap inside the surrounding session`() {
+        val sessions = listOf(
+            Span(min(240), min(720)), // 22:00 to 06:00
+            Span(min(300), min(360)), // 23:00 to midnight
+            Span(min(660), min(780)), // 05:00 to 07:00
+        )
+        assertEquals(listOf(Duration.ZERO, Duration.ZERO), NightReport.sessionGaps(sessions))
+    }
+
+    @Test
+    fun `merge joins overlapping and touching spans but preserves awake gaps`() {
+        val spans = listOf(Span(min(10), min(20)), Span(min(30), min(35)),
+            Span(min(0), min(10)), Span(min(5), min(12)))
+        assertEquals(listOf(Span(min(0), min(20)), Span(min(30), min(35))), NightReport.mergeSpans(spans))
+    }
+
+    @Test
+    fun `inAnySpan includes session boundaries and excludes awake samples`() {
+        val spans = listOf(Span(min(0), min(5)), Span(min(3), min(7)), Span(min(10), min(12)))
+        val times = listOf(-1L, 0, 4, 7, 9, 10, 12, 13).map(::min)
+        assertEquals(listOf(0L, 4, 7, 10, 12).map(::min), NightReport.inAnySpan(times, spans))
+    }
+
+    @Test
+    fun `sleep stats combine all intra-session intervals and skip the awake gap`() {
+        val spans = listOf(Span(min(0), min(6)), Span(min(4), min(24)), Span(min(120), min(150)))
+        val times = listOf(150L, 120, 60, 24, 6, 4, 4, 2, 0).map(::min)
+        val stats = NightReport.sampleStats(times, spans)
+
+        // In-sleep intervals are 2, 2, 2, 18 and 30 minutes. The 96-minute break is awake.
+        assertEquals(7, stats.count)
+        assertEquals(Duration.ofMinutes(2), stats.medianInterval)
+        assertEquals(Duration.ofMinutes(30), stats.largestGap)
+        assertEquals(min(120), stats.largestGapAt)
+        assertEquals(2, stats.longGaps)
+    }
+
+    @Test
     fun `night window spans 18h the evening before to 14h local`() {
         val zone = ZoneId.of("Asia/Kolkata") // UTC+5:30
         val w = NightReport.nightWindow(LocalDate.of(2026, 11, 26), zone)

@@ -8,6 +8,8 @@ import android.os.Process
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -30,6 +32,12 @@ class Reporter(private val context: Context) {
         private const val LOG_FILE = "spike-log.jsonl"
         private const val PREFS = "spike"
         private const val KEY_TOKEN = "changes_token"
+        // The worker and the screen have separate reporters but advance the same token.
+        private val changesMutex = Mutex()
+
+        fun appendLog(context: Context, entry: JSONObject) {
+            File(context.filesDir, LOG_FILE).appendText(entry.toString() + "\n")
+        }
     }
 
     private val zone: ZoneId = ZoneId.systemDefault()
@@ -44,13 +52,10 @@ class Reporter(private val context: Context) {
 
         val sessions = data.sessions.sortedBy { it.startTime }
         val spans = sessions.map { Span(it.startTime, it.endTime) }
-        val sleep = NightReport.envelope(spans)
-
-        // Flatten HR *records* into *samples*. One record holds many samples —
-        // counting records instead would wildly under-report coverage.
-        val samples = data.heartRate.flatMap { it.samples }.map { it.time }
-        val inWindow = NightReport.sampleStats(samples.filter { it in window })
-        val inSleep = sleep?.let { s -> NightReport.sampleStats(samples.filter { it in s }) }
+        val gaps = NightReport.sessionGaps(spans)
+        val byOrigin = data.heartRate.groupBy { it.metadata.dataOrigin.packageName }
+        val origins = byOrigin.keys.sortedWith(compareBy<String> { it != OHEALTH }.thenBy { it })
+        val hrByOrigin = JSONObject()
 
         val text = buildString {
             appendLine("NIGHT ending ${date} (window ${fmt(window.start)} → ${fmt(window.end)})")
@@ -62,25 +67,40 @@ class Reporter(private val context: Context) {
                         "  written=${fmt(it.metadata.lastModifiedTime)}"
                 )
             }
-            val gaps = NightReport.sessionGaps(spans)
             if (gaps.isNotEmpty()) appendLine("  gaps between sessions: ${gaps.joinToString { hm(it) }}")
+            NightReport.envelope(spans)?.let {
+                appendLine("  sleep envelope (includes awake gaps): ${fmt(it.start)} → ${fmt(it.end)}")
+            }
             appendLine()
-            appendLine("Heart rate: ${data.heartRate.size} records → ${samples.size} samples")
-            appendLine("  in window: ${statsLine(inWindow)}")
-            appendLine("  during sleep: ${inSleep?.let(::statsLine) ?: "no sleep session"}")
-            appendLine("  HR from: ${data.heartRate.map { it.metadata.dataOrigin.packageName }.distinct()}")
-            appendLine("  last HR write: ${data.heartRate.maxOfOrNull { it.metadata.lastModifiedTime }?.let(::fmt)}")
+            appendLine("Heart rate: ${data.heartRate.size} records")
+            if (OHEALTH !in byOrigin) appendLine("  OHealth (pass criteria): no HR records")
+            for (origin in origins) {
+                val records = byOrigin.getValue(origin)
+                // One record can hold many samples. Another app's samples could hide an OHealth gap.
+                val samples = records.flatMap { record -> record.samples.map { it.time } }
+                val inWindow = NightReport.sampleStats(samples.filter { it in window })
+                val inSleep = if (spans.isEmpty()) null else NightReport.sampleStats(samples, spans)
+                val lastWritten = records.maxOf { it.metadata.lastModifiedTime }
+                val label = if (origin == OHEALTH) "OHealth (pass criteria): $origin" else origin
+                appendLine("  $label: ${records.size} records")
+                appendLine("    in window: ${statsLine(inWindow)}")
+                appendLine("    during sleep: ${inSleep?.let(::statsLine) ?: "no sleep session"}")
+                appendLine("    last HR write: ${fmt(lastWritten)}")
+                hrByOrigin.put(origin, JSONObject()
+                    .put("records", records.size)
+                    .put("window", statsJson(inWindow))
+                    .put("sleep", inSleep?.let(::statsJson) ?: JSONObject.NULL)
+                    .put("lastWritten", lastWritten.toString()))
+            }
             appendLine("Resting HR: ${data.resting.map { it.beatsPerMinute }}")
         }
 
         val json = JSONObject()
             .put("night", date.toString())
             .put("sessions", JSONArray(sessions.map { sessionJson(it) }))
-            .put("sessionGapsMin", JSONArray(NightReport.sessionGaps(spans).map { it.toMinutes() }))
+            .put("sessionGapsMin", JSONArray(gaps.map { it.toMinutes() }))
             .put("hrRecords", data.heartRate.size)
-            .put("hrWindow", statsJson(inWindow))
-            .put("hrSleep", inSleep?.let(::statsJson) ?: JSONObject.NULL)
-            .put("hrLastWritten", data.heartRate.maxOfOrNull { it.metadata.lastModifiedTime }?.toString() ?: JSONObject.NULL)
+            .put("hrByOrigin", hrByOrigin)
             .put("restingHr", JSONArray(data.resting.map { it.beatsPerMinute }))
         return text to json
     }
@@ -126,11 +146,11 @@ class Reporter(private val context: Context) {
             // is a result worth recording, not something to hide.
             entry.put("error", "${e::class.simpleName}: ${e.message}")
         }
-        File(context.filesDir, LOG_FILE).appendText(entry.toString() + "\n")
+        appendLog(context, entry)
         return entry
     }
 
-    private suspend fun changesJson(): JSONObject {
+    private suspend fun changesJson(): JSONObject = changesMutex.withLock {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val old = prefs.getString(KEY_TOKEN, null)
         val json = JSONObject()
@@ -145,7 +165,7 @@ class Reporter(private val context: Context) {
             c.nextToken ?: reader.newChangesToken()
         }
         prefs.edit().putString(KEY_TOKEN, next).apply()
-        return json
+        json
     }
 
     fun log(): String = File(context.filesDir, LOG_FILE).takeIf { it.exists() }?.readText() ?: ""
@@ -178,14 +198,14 @@ class Reporter(private val context: Context) {
 
     private val timeFmt = DateTimeFormatter.ofPattern("MMM d HH:mm")
     private fun fmt(t: Instant): String = timeFmt.format(t.atZone(zone))
-    private fun hm(d: Duration): String = "%dh%02dm".format(d.toHours(), d.toMinutesPart())
+    private fun hm(d: Duration): String = "%dh%02dm".format(d.toHours(), d.toMinutes() % 60)
 
     private fun statsLine(s: SampleStats): String =
         "${s.count} samples, median every ${s.medianInterval?.let(::minSec)}, " +
             "largest gap ${s.largestGap?.let(::minSec)} at ${s.largestGapAt?.let(::fmt)}, " +
             "${s.longGaps} gaps >15m"
 
-    private fun minSec(d: Duration): String = "${d.toMinutes()}m${d.toSecondsPart()}s"
+    private fun minSec(d: Duration): String = "${d.toMinutes()}m${d.seconds % 60}s"
 
     private fun statsJson(s: SampleStats) = JSONObject()
         .put("count", s.count)
