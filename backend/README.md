@@ -2,7 +2,7 @@
 
 Spring Boot (Java) + PostgreSQL. The permanent archive for everything the phone collects.
 
-**Status:** not started — Milestone 1.
+**Status:** Milestone 1 in progress: skeleton done, schema in design
 
 ## Responsibilities
 - Batch ingestion API for the phone app, authenticated with a per-device token.
@@ -16,3 +16,13 @@ Spring Boot (Java) + PostgreSQL. The permanent archive for everything the phone 
 Java · Spring Boot · PostgreSQL · Flyway migrations · `JdbcClient` (handwritten SQL) · Testcontainers · Docker Compose
 
 Runs on a home PC in Docker; the phone reaches it over Tailscale.
+
+## Run locally
+
+Install JDK 25 and start Docker Desktop. Run these commands from `backend/`.
+
+1. Run `./gradlew bootRun` to start the backend. Spring Boot's Docker Compose support reads `compose.yaml`, starts PostgreSQL if needed, and supplies the database connection details to the application. PostgreSQL stays running between backend restarts.
+2. Open <http://localhost:8080/actuator/health> and look for `"status":"UP"`.
+3. Run `./gradlew test` to run the tests. Testcontainers starts a throwaway PostgreSQL container so the tests exercise a real database and can run independently of the local Compose database. It cleans up the container after the test run.
+
+In Windows PowerShell, use `.\gradlew.bat` in place of `./gradlew`.

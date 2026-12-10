@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: focusorb-backend
+  flyway:
+    # Run Flyway at application startup.
+    enabled: true
+    # Look for versioned SQL migrations in the packaged resources.
+    locations: classpath:db/migration
+  docker:
+    compose:
+      # Keep Postgres running when the backend stops or restarts.
+      lifecycle-management: start-only
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Limit HTTP diagnostics to service health and application info.
+        include: health,info
