@@ -196,7 +196,7 @@ class Reporter(private val context: Context) {
 
     // ── Formatting ──────────────────────────────────────────────────────
 
-    private val timeFmt = DateTimeFormatter.ofPattern("MMM d HH:mm")
+    private val timeFmt = DateTimeFormatter.ofPattern("yyyy MMM d HH:mm")
     private fun fmt(t: Instant): String = timeFmt.format(t.atZone(zone))
     private fun hm(d: Duration): String = "%dh%02dm".format(d.toHours(), d.toMinutes() % 60)
 
