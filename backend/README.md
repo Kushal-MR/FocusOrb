@@ -2,7 +2,7 @@
 
 Spring Boot (Java) + PostgreSQL. The permanent archive for everything the phone collects.
 
-**Status:** Milestone 1 in progress: skeleton done, schema in design
+**Status:** Milestone 1: schema V1 migrated
 
 ## Responsibilities
 - Batch ingestion API for the phone app, authenticated with a per-device token.

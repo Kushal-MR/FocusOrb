@@ -37,6 +37,16 @@ dependencies {
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// Backends run in UTC. All columns are timestamptz, and local time is rebuilt from the
+// stored zone offsets, so the machine's own timezone must never leak in. (It also broke
+// the Postgres connection: this PC reports the legacy alias "Asia/Calcutta".)
+val utc = "-Duser.timezone=UTC"
+
 tasks.withType<Test> {
 	useJUnitPlatform()
+	jvmArgs(utc)
+}
+
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+	jvmArgs(utc)
 }
