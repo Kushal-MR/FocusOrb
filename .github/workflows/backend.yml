@@ -1,0 +1,53 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      # Check out the source and Gradle wrapper so the runner can build this revision.
+      - uses: actions/checkout@v6
+
+      # Install Temurin 25 to match the backend Java toolchain.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # Cache Gradle dependencies between runs to avoid downloading them for every build.
+      - uses: gradle/actions/setup-gradle@v5
+
+      # Run the backend tests using the runner’s Docker daemon for Testcontainers.
+      - name: Test backend
+        run: |
+          chmod +x gradlew
+          ./gradlew test
+
+      # Save Gradle's HTML reports so failed tests can be investigated after the runner exits.
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: backend/build/reports/tests

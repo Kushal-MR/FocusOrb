@@ -2,6 +2,7 @@
   <img src="https://img.shields.io/badge/Platform-Wear%20OS%20%2B%20Android-4285F4?style=for-the-badge&logo=wear-os&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-3DDC84?style=for-the-badge&logo=jetpack-compose&logoColor=white" alt="Compose" />
+  <a href="https://github.com/Kushal-MR/FocusOrb/actions/workflows/backend.yml"><img src="https://github.com/Kushal-MR/FocusOrb/actions/workflows/backend.yml/badge.svg?branch=main" alt="Backend CI" /></a>
 </p>
 
 # FocusOrb

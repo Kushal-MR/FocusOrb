@@ -1,0 +1,45 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      # Check out the source and Gradle wrapper so the runner can build this revision.
+      - uses: actions/checkout@v6
+
+      # AGP 9.0.1 requires JDK 17 to run, and the Gradle 9.1.0 wrapper supports it.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Cache Gradle dependencies between runs to avoid downloading them for every build.
+      - uses: gradle/actions/setup-gradle@v5
+
+      # Test the Health Connect spike and build both debug APKs using the preinstalled Android SDK.
+      - name: Test spike and assemble apps
+        run: |
+          chmod +x gradlew
+          ./gradlew :spike-healthconnect:testDebugUnitTest :phone:assembleDebug :watch:assembleDebug
