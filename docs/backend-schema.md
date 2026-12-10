@@ -1,6 +1,6 @@
 # Backend schema design — Milestone 1
 
-Status: **draft v2 — review applied, awaiting Kushal's answers to open questions**. Nothing here is migrated yet. The first Flyway migration (`V1__raw_archive.sql`) is written from this doc once it is agreed.
+Status: **v2 — agreed 2026-12-10**. Nothing here is migrated yet. The first Flyway migration (`V1__raw_archive.sql`) is written from this doc once it is agreed.
 
 ## Inputs this design rests on
 - Spike, 2026-11-28 (OnePlus CPH2707, Android 16): history back to 2025-09-26; **one Health Connect heart-rate record holds exactly one sample** (542 records = 542 samples), so ~700 record IDs/day; sleep sessions have no stages; OHealth syncs in the background without being opened.
@@ -8,7 +8,7 @@ Status: **draft v2 — review applied, awaiting Kushal's answers to open questio
 - Codex Astra review, 2026-11-28, with seven accepted changes listed below.
 
 ## Principles
-1. **Raw archive vs derived.** `hc_*`, `tap_event`, `focus_session` hold what the phone reported, nothing cleaned. Nights, naps, debounced habit counts and ML stages are *derived* tables rebuilt from raw. A bug in a cleaning rule is fixed by re-running it, never by editing raw rows.
+1. **Raw archive vs derived.** `hc_*`, `tap_event`, `focus_session` hold what the phone reported, nothing cleaned. Nights, naps, daily habit counts and ML stages are *derived* tables rebuilt from raw. A bug in a cleaning rule is fixed by re-running it, never by editing raw rows.
 2. **Every write is idempotent.** The phone retries uploads blindly; the server must make "same thing sent twice" harmless.
 3. **Time is `timestamptz` + the source zone offset** (`*_zone_offset_s integer`, seconds). Postgres stores `timestamptz` as UTC; the offset is what lets us say "this was 23:10 *at home*" later.
 4. **Single user.** No `users` table — a device is the identity. Multi-user is explicitly out of scope.
@@ -131,7 +131,7 @@ Insert with `ON CONFLICT (session_id) DO NOTHING RETURNING session_id`. On a dup
 |---|---|---|
 | `event_id` | `uuid` PK | client-generated |
 | `action` | `text not null` | `check (action in ('water','focus_toggle'))` |
-| `tag_id` | `text not null` | which physical tag (see open question 1) |
+| `tag_id` | `text not null` | logical name written on the tag, e.g. `bottle-1` (decision 1) |
 | `tapped_at` | `timestamptz not null` | phone clock at tap |
 | `zone_offset_s` | `integer not null` | |
 | `source` | `text not null` | `phone / watch` |
@@ -142,7 +142,7 @@ Insert `ON CONFLICT (event_id) DO NOTHING RETURNING event_id`. If nothing is ret
 
 ## Derived tables (later migrations, listed so V1 doesn't block them)
 - `sleep_night` (Milestone 3): `night_date`, main sleep start/end, total minutes, `session_count`, naps excluded, `rule_version`, `computed_at`.
-- `habit_day` (Milestone 4): water count and focus minutes per local date, taps within the debounce window collapsed.
+- `habit_day` (Milestone 4): water count and focus minutes per local date. **Every stored tap counts** (decision 2).
 - `sleep_stage_epoch` (Milestone 6): `night_date`, `epoch_start`, `stage`, `probability`, `model_version`.
 
 ## Review changes (Codex Astra, 2026-11-28)
@@ -154,6 +154,6 @@ Insert `ON CONFLICT (event_id) DO NOTHING RETURNING event_id`. If nothing is ret
 - Require BPM in Health Connect's 1–300 range for both heart-rate tables.
 - Store only `batch_id` for raw-row provenance and resolve the device through `upload_batch`.
 
-## Open questions for Kushal
-1. **Tag identity:** `tag_id` = the NFC chip's hardware UID (unique, needs a registration screen) or a name written into the tag (`focusorb://water?tag=bottle-1`, simpler, editable)?
-2. **Server-side debounce:** store every tap and collapse double-taps only in `habit_day` (never loses data, recomputable) — or reject the second tap at ingestion? Recommendation: the former.
+## Decisions (Kushal, 2026-12-10)
+1. **Tag identity = a name written on the tag**: the tag holds `focusorb://water?tag=bottle-1`, and `tag_id` stores `bottle-1`. Tags can be renamed by rewriting them, and no registration screen is needed. Trade-off accepted: two tags could be given the same name by mistake.
+2. **Every tap is stored and counted.** Tapping the bottle tag twice on purpose means 2 bottles (catching up on a forgotten tap), so the server never collapses or rejects repeat taps. Accidental double reads are a different thing: one physical tap that the NFC hardware reports twice within ~1 s. The **phone** filters those out (same tag within 3 s → ignored) before an event is created. The server stores whatever events arrive.

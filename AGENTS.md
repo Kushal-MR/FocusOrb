@@ -36,7 +36,7 @@ The owner is a 2nd-year CSE student building this to **learn** (Spring Boot, SQL
 OHealth writes: sleep sessions (start/end only, **no stages**), heart rate every ~2 min (~700/day, ~240/night), daily resting HR. One night can split into several sessions; naps are separate sessions.
 
 ## Roadmap (strict order)
-0. Health Connect spike (code done, awaiting on-device runs) → 1. backend skeleton → 2. ingestion API + idempotency tests + CI → 3. phone sync + minimal dashboard → 4. NFC → 5. dashboard → 6. ML → 7. optional watch extras.
+0. Health Connect spike (DONE — see docs/spike-results.md) → 1. backend skeleton → 2. ingestion API + idempotency tests + CI → 3. phone sync + minimal dashboard → 4. NFC → 5. dashboard → 6. ML → 7. optional watch extras.
 
 ## Rules for agents
 - **Never run git commit/push or add any AI co-author / "Generated with" lines.** The owner makes all commits under his own account.
