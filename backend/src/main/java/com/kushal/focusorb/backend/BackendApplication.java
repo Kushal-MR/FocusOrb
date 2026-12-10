@@ -1,13 +1,30 @@
 package com.kushal.focusorb.backend;
 
+import com.kushal.focusorb.backend.device.DeviceCredentials;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
 public class BackendApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(BackendApplication.class, args);
+		var options = new DefaultApplicationArguments(args);
+		var names = options.getOptionValues("focusorb.register-device");
+		if (names == null) {
+			SpringApplication.run(BackendApplication.class, args);
+			return;
+		}
+		if (names.size() != 1 || names.getFirst().isBlank()) {
+			throw new IllegalArgumentException("Supply one --focusorb.register-device=<name>");
+		}
+		// Registration needs the same DataSource and Flyway migrations, but no HTTP listener.
+		var app = new SpringApplication(BackendApplication.class);
+		app.setWebApplicationType(WebApplicationType.NONE);
+		try (var context = app.run(args)) {
+			System.out.println(context.getBean(DeviceCredentials.class).register(names.getFirst()));
+		}
 	}
 
 }

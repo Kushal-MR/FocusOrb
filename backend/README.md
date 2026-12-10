@@ -2,7 +2,7 @@
 
 Spring Boot (Java) + PostgreSQL. The permanent archive for everything the phone collects.
 
-**Status:** Milestone 1: schema V1 migrated
+**Status** — Milestone 2 implements authenticated batch ingestion on schema V1. See the [ingestion contract](../docs/api-ingestion.md).
 
 ## Responsibilities
 - Batch ingestion API for the phone app, authenticated with a per-device token.
@@ -26,3 +26,15 @@ Install JDK 25 and start Docker Desktop. Run these commands from `backend/`.
 3. Run `./gradlew test` to run the tests. Testcontainers starts a throwaway PostgreSQL container so the tests exercise a real database and can run independently of the local Compose database. It cleans up the container after the test run.
 
 In Windows PowerShell, use `.\gradlew.bat` in place of `./gradlew`.
+
+## Register a phone
+
+From `backend/`, run the following against the same database the server uses.
+
+```sh
+./gradlew bootRun --args="--focusorb.register-device=OnePlus-CPH2707"
+```
+
+Registration runs Flyway, creates a device, prints its bearer token once on its own line, and exits. It runs without opening an HTTP port. Copy the token into the phone's credential storage and send it as `Authorization: Bearer <token>`. Each run generates a fresh 32-byte random secret encoded in URL-safe Base64 without padding. PostgreSQL stores only the SHA-256 digest of the printable token.
+
+To replace a lost credential, register a new one. To revoke the old one, identify its row by `device.id` and set its `revoked_at` to `now()`. Existing archive rows retain their device provenance.

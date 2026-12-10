@@ -14,6 +14,12 @@ spring:
 server:
   port: 8080
 
+focusorb:
+  ingest:
+    # 1,000 single-sample items at ~500 bytes plus 49,000 extra samples at ~80 bytes
+    # is about 4.4 MB. 8 MiB leaves room for longer IDs, timestamps and whitespace.
+    max-body-bytes: 8388608
+
 management:
   endpoints:
     web:
