@@ -17,10 +17,11 @@ import com.google.android.gms.wearable.Wearable
  * "/distraction_triggered" path sent by the phone's [WatchBridgeManager].
  *
  * When the signal is caught:
- *  1. Fires an aggressive double-pulse haptic penalty so the user
- *     physically feels the consequence of their distraction.
- *  2. Invokes the provided [onDistractionCaught] callback (typically
- *     wired to [FocusViewModel.takeDamage]) to deduct orb health.
+ *  1. Invokes the provided [onDistractionCaught] callback (typically
+ *     wired to [FocusViewModel.takeDamage]) to deduct orb health. It
+ *     returns false when no session is running, and the signal stops there.
+ *  2. Wakes the screen and fires an aggressive double-pulse haptic penalty
+ *     so the user physically feels the consequence of their distraction.
  *
  * Lifecycle:
  *  - Call [register] in onResume / DisposableEffect setup.
@@ -28,7 +29,7 @@ import com.google.android.gms.wearable.Wearable
  */
 class DistractionMessageReceiver(
     private val context: Context,
-    private val onDistractionCaught: () -> Unit
+    private val onDistractionCaught: () -> Boolean
 ) : MessageClient.OnMessageReceivedListener {
 
     companion object {
@@ -56,14 +57,19 @@ class DistractionMessageReceiver(
 
         Log.d(TAG, "DISTRACTION SIGNAL RECEIVED from node: ${messageEvent.sourceNodeId}")
 
-        // ── 1. Force screen wake up from ambient ──────────────────────────
+        // ── 1. Orb damage callback ───────────────────────────────────────
+        // A late signal from a paused or cancelled session does no damage,
+        // so it must not wake the screen or buzz the wrist either.
+        if (!onDistractionCaught()) {
+            Log.d(TAG, "No session running — late signal ignored.")
+            return
+        }
+
+        // ── 2. Force screen wake up from ambient ──────────────────────────
         wakeUpScreen()
 
-        // ── 2. Haptic penalty — aggressive double pulse ──────────────────
+        // ── 3. Haptic penalty — aggressive double pulse ──────────────────
         fireHapticPenalty()
-
-        // ── 3. Orb damage callback ───────────────────────────────────────
-        onDistractionCaught()
     }
 
     private fun wakeUpScreen() {

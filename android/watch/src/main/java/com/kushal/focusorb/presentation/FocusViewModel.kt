@@ -187,8 +187,13 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         endPhoneSession(SessionMessage.Outcome.PAUSED)
     }
 
-    fun takeDamage() {
-        if (_uiState.value.sessionState != SessionState.RUNNING) return
+    /**
+     * Applies one hit. Returns false, and changes nothing, unless a session is
+     * running: a distraction message still in flight after a pause or cancel
+     * must not cost the orb anything.
+     */
+    fun takeDamage(): Boolean {
+        if (_uiState.value.sessionState != SessionState.RUNNING) return false
         
         val newHealth = _uiState.value.orbHealth - 1
         if (newHealth <= 0) {
@@ -202,6 +207,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             _uiState.update { it.copy(orbHealth = newHealth) }
         }
+        return true
     }
 
     fun resetSession() {
