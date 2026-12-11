@@ -36,7 +36,7 @@ jobs:
           java-version: '17'
 
       # Cache Gradle dependencies between runs to avoid downloading them for every build.
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
 
       # Run JVM tests for the phone, watch, and Health Connect spike, then build both debug APKs.
       - name: Run unit tests and assemble apps

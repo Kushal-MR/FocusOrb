@@ -36,7 +36,7 @@ jobs:
           java-version: '25'
 
       # Cache Gradle dependencies between runs to avoid downloading them for every build.
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
 
       # Run the backend tests using the runner’s Docker daemon for Testcontainers.
       - name: Test backend
