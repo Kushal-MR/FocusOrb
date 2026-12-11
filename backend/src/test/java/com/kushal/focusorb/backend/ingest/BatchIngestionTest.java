@@ -4,21 +4,31 @@ import com.kushal.focusorb.backend.TestcontainersConfiguration;
 import com.kushal.focusorb.backend.device.DeviceCredentials;
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -28,6 +38,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -45,6 +58,14 @@ class BatchIngestionTest {
             """;
     private static final String DELETE = """
             {"type":"hc_delete","recordType":"heart_rate","hcId":"pulse","observedAt":"2026-12-03T00:00:00Z"}
+            """;
+    private static final String SLEEP = """
+            {"type":"hc_sleep_upsert","hcId":"sleep","startTime":"2026-12-01T00:00:00Z",
+             "endTime":"2026-12-01T08:00:00Z","hcLastModified":"2026-12-02T00:00:00Z","dataOrigin":"test"}
+            """;
+    private static final String RESTING = """
+            {"type":"hc_resting_heart_rate_upsert","hcId":"rest","time":"2026-12-01T00:00:00Z",
+             "bpm":61,"zoneOffsetS":19800,"hcLastModified":"2026-12-02T00:00:00Z","dataOrigin":"test"}
             """;
     private static final String TAP = """
             {"type":"tap","eventId":"03274550-b86d-4cd2-9259-23ac16e83df6","action":"water","tagId":"bottle",
@@ -94,6 +115,9 @@ class BatchIngestionTest {
         if (status >= 400) {
             assertThat(result.getContentType()).startsWith("application/problem+json");
         }
+        if (status == 401) {
+            assertThat(result.getHeader(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+        }
         return json.readTree(result.getContentAsByteArray());
     }
 
@@ -114,6 +138,22 @@ class BatchIngestionTest {
         }
         assertThat(count("upload_batch")).isOne();
         assertThat(count("sync_gap")).isOne();
+    }
+
+    @Test
+    void documentedBatchAppliesAndReplaysWithTheDocumentedResponses() throws Exception {
+        // Read the published JSON directly so this test catches drift in the example.
+        String doc = Files.readString(Path.of("..", "docs", "api-ingestion.md"));
+        String requestBlock = doc.split("```", 3)[1];
+        assertThat(requestBlock).startsWith("json");
+        String body = requestBlock.substring(requestBlock.indexOf('\n') + 1);
+        assertThat(response(body, token, 200)).isEqualTo(json.readTree("""
+                {"batchId":"f49cb306-f8d9-4e1e-bc62-cbee1e11d326","status":"applied",
+                 "counts":{"inserted":6,"updated":0,"staleIgnored":0,"tombstoned":1,"retried":0}}
+                """));
+        assertThat(response(body, token, 200)).isEqualTo(json.readTree("""
+                {"batchId":"f49cb306-f8d9-4e1e-bc62-cbee1e11d326","status":"duplicate"}
+                """));
     }
 
     @Test
@@ -159,6 +199,20 @@ class BatchIngestionTest {
     }
 
     @Test
+    void heartRateDeleteTakesEffectBeforeTheNextItemInTheSameBatch() throws Exception {
+        // The second version must see the tombstone created earlier in the same transaction.
+        var counts = apply(hr("a", 1, sample(0, 60)), DELETE.replace("\"pulse\"", "\"a\""),
+                hr("a", 2, sample(0, 80)));
+        assertThat(counts.get("inserted").asInt()).isOne();
+        assertThat(counts.get("tombstoned").asInt()).isOne();
+        assertThat(counts.get("staleIgnored").asInt()).isOne();
+        assertThat(counts.get("updated").asInt()).isZero();
+        assertThat(deletedAt("hc_heart_rate_record", "a")).isEqualTo(OffsetDateTime.parse("2026-12-03T00:00:00Z"));
+        assertThat(jdbc.sql("SELECT bpm FROM hc_heart_rate_sample WHERE hc_id = 'a'")
+                .query(Integer.class).single()).isEqualTo(60);
+    }
+
+    @Test
     void wrongDeleteTypeRollsBackAndLeavesHeartRecordUpdatable() throws Exception {
         apply(hr("pulse", 1, sample(0, 60)));
         String wrongType = DELETE.replace("heart_rate", "sleep");
@@ -188,24 +242,68 @@ class BatchIngestionTest {
         assertThat(count("tap_event")).isZero();
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("healthConnectIdFields")
+    void oversizedHealthConnectIdsAreRejectedBeforeWriting(String field, String item) throws Exception {
+        // A repetitive ID can compress enough to fit in the PostgreSQL index.
+        var random = new Random(0);
+        var longId = new StringBuilder(3000);
+        for (int i = 0; i < 3000; i++) {
+            longId.append((char) ('a' + random.nextInt(26)));
+        }
+        var result = response(batch(UUID.randomUUID(), item.formatted(longId)), token, 400);
+        assertThat(result.get("detail").asString()).contains(field + " size must be between 0 and 512");
+        assertThat(count("upload_batch")).isZero();
+    }
+
+    private static Stream<Arguments> healthConnectIdFields() {
+        return Stream.of(
+                Arguments.of("items[0].hcId", SLEEP.replace("\"sleep\"", "\"%s\"")),
+                Arguments.of("items[0].record.hcId", hr("pulse", 1, sample(0, 60)).replace("\"pulse\"", "\"%s\"")),
+                Arguments.of("items[0].hcId", RESTING.replace("\"rest\"", "\"%s\"")),
+                Arguments.of("items[0].hcId", DELETE.replace("\"pulse\"", "\"%s\"")));
+    }
+
+    @Test
+    void loneSurrogateEscapeInDataOriginIsAccepted() throws Exception {
+        // Send the literal JSON escape so the HTTP encoder cannot replace the surrogate.
+        String sleep = SLEEP.replace("\"test\"", "\"\\ud800\"");
+        response(batch(UUID.randomUUID(), sleep), token, 200);
+    }
+
     @Test
     void sleepAndRestingUseSourceVersions() throws Exception {
-        String sleep = """
-                {"type":"hc_sleep_upsert","hcId":"sleep","startTime":"2026-12-01T00:00:00Z",
-                 "endTime":"2026-12-01T08:00:00Z","hcLastModified":"2026-12-02T00:00:00Z","dataOrigin":"test"}
-                """;
-        String resting = """
-                {"type":"hc_resting_heart_rate_upsert","hcId":"rest","time":"2026-12-01T00:00:00Z",
-                 "bpm":61,"zoneOffsetS":19800,"hcLastModified":"2026-12-02T00:00:00Z","dataOrigin":"test"}
-                """;
-        assertThat(apply(sleep, resting).get("inserted").asInt()).isEqualTo(2);
-        var counts = apply(sleep.replace("12-02", "12-03").replace("08:00", "09:00"),
-                resting.replace("12-02", "12-03").replace("61", "63"), sleep, resting);
+        assertThat(apply(SLEEP, RESTING).get("inserted").asInt()).isEqualTo(2);
+        var counts = apply(SLEEP.replace("12-02", "12-03").replace("08:00", "09:00"),
+                RESTING.replace("12-02", "12-03").replace("61", "63"), SLEEP, RESTING);
         assertThat(counts.get("updated").asInt()).isEqualTo(2);
         assertThat(counts.get("staleIgnored").asInt()).isEqualTo(2);
         assertThat(jdbc.sql("SELECT end_time = '2026-12-01T09:00:00Z' FROM hc_sleep_session")
                 .query(Boolean.class).single()).isTrue();
         assertThat(jdbc.sql("SELECT bpm FROM hc_resting_heart_rate").query(Integer.class).single()).isEqualTo(63);
+    }
+
+    @Test
+    void newerSleepAndRestingVersionsCannotUndoDeletes() throws Exception {
+        // Delete existing rows in one batch, then send newer versions in a later batch.
+        apply(SLEEP, RESTING);
+        String sleepDelete = DELETE.replace("heart_rate", "sleep").replace("pulse", "sleep");
+        String restingDelete = DELETE.replace("heart_rate", "resting_heart_rate").replace("pulse", "rest");
+        assertThat(apply(sleepDelete, restingDelete).get("tombstoned").asInt()).isEqualTo(2);
+        var deletedAt = OffsetDateTime.parse("2026-12-03T00:00:00Z");
+        assertThat(deletedAt("hc_sleep_session", "sleep")).isEqualTo(deletedAt);
+        assertThat(deletedAt("hc_resting_heart_rate", "rest")).isEqualTo(deletedAt);
+
+        var counts = apply(SLEEP.replace("12-02", "12-04"), RESTING.replace("12-02", "12-04"));
+        assertThat(counts.get("staleIgnored").asInt()).isEqualTo(2);
+        assertThat(counts.get("updated").asInt()).isZero();
+        assertThat(deletedAt("hc_sleep_session", "sleep")).isEqualTo(deletedAt);
+        assertThat(deletedAt("hc_resting_heart_rate", "rest")).isEqualTo(deletedAt);
+    }
+
+    private OffsetDateTime deletedAt(String table, String id) {
+        return jdbc.sql("SELECT deleted_at FROM " + table + " WHERE hc_id = ?")
+                .param(id).query(OffsetDateTime.class).single();
     }
 
     @Test
@@ -224,10 +322,95 @@ class BatchIngestionTest {
 
     @Test
     void authenticationPrecedesJsonParsing() throws Exception {
+        // Even an unreadable request gets the bearer challenge and problem response.
         response("bad json", null, 401);
         response("bad json", "unknown", 401);
         jdbc.sql("UPDATE device SET revoked_at = now()").update();
         response("bad json", token, 401);
+        assertThat(count("upload_batch")).isZero();
+    }
+
+    @Test
+    void twoAuthorizationHeadersAreRejectedEvenWithMatchingTokens() throws Exception {
+        // A request must carry exactly one credential.
+        mvc.perform(post("/api/v1/batches").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token, "Bearer " + token)
+                        .content(batch(UUID.randomUUID(), GAP)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
+        assertThat(count("upload_batch")).isZero();
+    }
+
+    @Test
+    void lowercaseBearerSchemeIsAccepted() throws Exception {
+        // HTTP authentication scheme names are case-insensitive.
+        mvc.perform(post("/api/v1/batches").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "bearer " + token)
+                        .content(batch(UUID.randomUUID(), GAP)))
+                .andExpect(status().isOk());
+        assertThat(count("upload_batch")).isOne();
+    }
+
+    @Test
+    void revokedDeviceCannotReplayAnAlreadyAppliedBatch() throws Exception {
+        // Receipt lookup must never let a revoked credential bypass authentication.
+        String body = batch(UUID.randomUUID(), GAP);
+        assertThat(response(body, token, 200).get("status").asString()).isEqualTo("applied");
+        jdbc.sql("UPDATE device SET revoked_at = now()").update();
+        response(body, token, 401);
+        assertThat(count("upload_batch")).isOne();
+        assertThat(count("sync_gap")).isOne();
+    }
+
+    @Test
+    void plainTextIsUnsupportedEvenWithValidCredentialsAndJsonBytes() throws Exception {
+        // The media type is part of the contract even when the body happens to be JSON.
+        mvc.perform(post("/api/v1/batches").contentType(MediaType.TEXT_PLAIN)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .content(batch(UUID.randomUUID(), GAP)))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON));
+        assertThat(count("upload_batch")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-12-01T00:00:00.000000001Z", "2026-12-01T05:30:00+05:30"})
+    void timestampsMustBeUtcAndExactlyRepresentableInPostgres(String timestamp) throws Exception {
+        // Reject instants that would require rounding or carry a non-UTC offset.
+        var result = response(batch(UUID.randomUUID(), TAP.replace("2026-12-01T00:00:00Z", timestamp)), token, 400);
+        assertThat(result.get("detail").asString()).contains("items[0].tappedAt");
+        assertThat(count("upload_batch")).isZero();
+    }
+
+    @Test
+    void microsecondTimestampIsAcceptedAndStoredPrecisely() throws Exception {
+        // The smallest supported fraction must survive the SQL write.
+        String timestamp = "2026-12-01T00:00:00.000001Z";
+        assertThat(apply(TAP.replace("2026-12-01T00:00:00Z", timestamp)).get("inserted").asInt()).isOne();
+        assertThat(jdbc.sql("SELECT tapped_at FROM tap_event").query(OffsetDateTime.class).single())
+                .isEqualTo(OffsetDateTime.parse(timestamp));
+    }
+
+    @Test
+    void unknownItemTypeNamesTheDiscriminatorField() throws Exception {
+        // The indexed path tells the phone which item cannot be decoded.
+        var result = response(batch(UUID.randomUUID(), GAP.replace("sync_gap", "future_item")), token, 400);
+        assertThat(result.get("detail").asString()).contains("items[0].type");
+    }
+
+    @Test
+    void unknownPropertyIsRejected() throws Exception {
+        // A misspelled field must not be silently discarded.
+        String withUnknownProperty = GAP.replace("\"windowEnd\"", "\"windowEndd\":null,\"windowEnd\"");
+        var result = response(batch(UUID.randomUUID(), withUnknownProperty), token, 400);
+        assertThat(result.get("detail").asString()).contains("items[0].windowEndd");
+    }
+
+    @Test
+    void trailingJsonValueIsRejected() throws Exception {
+        // The decoder must read the whole body, including anything after the first object.
+        response(batch(UUID.randomUUID(), GAP) + "{}", token, 400);
         assertThat(count("upload_batch")).isZero();
     }
 

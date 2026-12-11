@@ -81,6 +81,7 @@ A batch contains 1 through 1,000 items, inclusive. Split larger uploads at item 
 ```
 
 - Text fields and JSON keys and string values (including in `stages` and `distractionsPerApp`) must be free of U+0000.
+- `hcId` is at most 512 characters.
 - Send ISO-8601 UTC strings for instants. V1 stores microseconds in PostgreSQL. Send times exactly representable at that precision, including ordinary whole seconds and milliseconds. The API rejects finer values to avoid merging distinct sample keys or versions. Years 0001–9999 are supported. The separate integer offset fields preserve the original local offset in seconds, from −64800 to +64800 inclusive. HC offsets and sleep stages may be omitted or null.
 - Sleep requires `endTime > startTime`. HR allows equal endpoints for single-sample records. Each sample time must be unique within its record. Both BPM fields are integers from 1 through 300. Supply the complete samples array on each HR revision, including an empty array when appropriate.
 - For deletes and gaps, `recordType` accepts `sleep`, `heart_rate`, or `resting_heart_rate`. Gap windows require `windowEnd >= windowStart`. A gap logs the window that the phone re-read after token expiry. Missing records in that window do not imply deletion.

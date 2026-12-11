@@ -40,7 +40,7 @@ record Batch(@NotNull UUID batchId, @NotNull @Size(min = 1, max = 1000) List<@No
     })
     sealed interface Item permits Sleep, HeartRate, Resting, Delete, Gap, Focus, Tap {}
 
-    record Sleep(@NotBlank @PgText String hcId, @NotNull Instant startTime, @NotNull Instant endTime,
+    record Sleep(@NotBlank @PgText @Size(max = 512) String hcId, @NotNull Instant startTime, @NotNull Instant endTime,
                  @Min(-64800) @Max(64800) Integer startZoneOffsetS,
                  @Min(-64800) @Max(64800) Integer endZoneOffsetS,
                  JsonNode stages, @NotBlank @PgText String dataOrigin, @NotNull Instant hcLastModified) implements Item {
@@ -79,7 +79,7 @@ record Batch(@NotNull UUID batchId, @NotNull @Size(min = 1, max = 1000) List<@No
         }
     }
 
-    record HeartRecord(@NotBlank @PgText String hcId, @NotNull Instant startTime, @NotNull Instant endTime,
+    record HeartRecord(@NotBlank @PgText @Size(max = 512) String hcId, @NotNull Instant startTime, @NotNull Instant endTime,
                        @Min(-64800) @Max(64800) Integer startZoneOffsetS,
                        @Min(-64800) @Max(64800) Integer endZoneOffsetS,
                        @NotBlank @PgText String dataOrigin, @NotNull Instant hcLastModified) {
@@ -91,7 +91,8 @@ record Batch(@NotNull UUID batchId, @NotNull @Size(min = 1, max = 1000) List<@No
     }
 
     record Sample(@NotNull Instant sampleTime, @NotNull @Min(1) @Max(300) Integer bpm) {}
-    record Resting(@NotBlank @PgText String hcId, @NotNull Instant time, @Min(-64800) @Max(64800) Integer zoneOffsetS,
+    record Resting(@NotBlank @PgText @Size(max = 512) String hcId, @NotNull Instant time,
+                   @Min(-64800) @Max(64800) Integer zoneOffsetS,
                    @NotNull @Min(1) @Max(300) Integer bpm, @NotBlank @PgText String dataOrigin,
                    @NotNull Instant hcLastModified) implements Item {}
 
@@ -101,7 +102,8 @@ record Batch(@NotNull UUID batchId, @NotNull @Size(min = 1, max = 1000) List<@No
         RecordType(String table) { this.table = table; }
     }
 
-    record Delete(@NotNull RecordType recordType, @NotBlank @PgText String hcId, @NotNull Instant observedAt) implements Item {}
+    record Delete(@NotNull RecordType recordType, @NotBlank @PgText @Size(max = 512) String hcId,
+                  @NotNull Instant observedAt) implements Item {}
     record Gap(@NotNull RecordType recordType, @NotNull Instant windowStart, @NotNull Instant windowEnd) implements Item {
         @AssertTrue(message = "windowEnd must be at or after windowStart")
         public boolean isIntervalValid() {
