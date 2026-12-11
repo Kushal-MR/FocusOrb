@@ -5,11 +5,15 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
+      # BatchIngestionTest replays the example request published in this doc.
+      - 'docs/api-ingestion.md'
       - '.github/workflows/backend.yml'
   pull_request:
     branches: [main]
     paths:
       - 'backend/**'
+      # BatchIngestionTest replays the example request published in this doc.
+      - 'docs/api-ingestion.md'
       - '.github/workflows/backend.yml'
 
 permissions:
