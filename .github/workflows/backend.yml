@@ -27,7 +27,7 @@ jobs:
         working-directory: backend
     steps:
       # Check out the source and Gradle wrapper so the runner can build this revision.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # Install Temurin 25 to match the backend Java toolchain.
       - uses: actions/setup-java@v5
