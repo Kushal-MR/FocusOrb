@@ -15,6 +15,11 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+private const val PULSE_INTERVAL_MS = 10 * 60 * 1000L
+
+internal fun firstPulseThresholdMs(elapsedMs: Long, intervalMs: Long = PULSE_INTERVAL_MS): Long =
+    (elapsedMs / intervalMs + 1) * intervalMs
+
 enum class SessionState {
     IDLE, RUNNING, PAUSED, COMPLETED, SHATTERED
 }
@@ -142,8 +147,9 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         }
         
         timerJob = viewModelScope.launch {
-            val endTime = System.currentTimeMillis() + _uiState.value.timeRemainingMs
-            var nextPulseThreshold = 10 * 60 * 1000L
+            val startState = _uiState.value
+            val endTime = System.currentTimeMillis() + startState.timeRemainingMs
+            var nextPulseThreshold = firstPulseThresholdMs(startState.currentDuration.ms - startState.timeRemainingMs)
             
             while (_uiState.value.timeRemainingMs > 0) {
                 kotlinx.coroutines.delay(1000)
@@ -155,7 +161,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 val elapsed = _uiState.value.currentDuration.ms - remaining
                 if (elapsed >= nextPulseThreshold && remaining > 0) {
                     _timerEvent.send(TimerEvent.PULSE)
-                    nextPulseThreshold += 10 * 60 * 1000L
+                    nextPulseThreshold += PULSE_INTERVAL_MS
                 }
             }
             if (_uiState.value.timeRemainingMs <= 0) {
@@ -182,7 +188,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun takeDamage() {
-        if (_uiState.value.sessionState == SessionState.COMPLETED || _uiState.value.sessionState == SessionState.SHATTERED) return
+        if (_uiState.value.sessionState != SessionState.RUNNING) return
         
         val newHealth = _uiState.value.orbHealth - 1
         if (newHealth <= 0) {
