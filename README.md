@@ -61,7 +61,7 @@ FocusOrb is growing into a self-hosted focus, habits and sleep system: the phone
 |---|---|---|
 | [`android/watch`](android/watch) | Wear OS focus timer | ✅ shipped |
 | [`android/phone`](android/phone) | Focus shield; next: Health Connect sync, NFC, upload queue | ✅ shield shipped · 🚧 sync planned |
-| [`backend/`](backend) | Spring Boot (Java) + PostgreSQL ingestion and read API | 📝 planned |
+| [`backend/`](backend) | Spring Boot (Java) + PostgreSQL ingestion and read API | ✅ [ingestion API](docs/api-ingestion.md) · 📝 read API planned |
 | [`dashboard/`](dashboard) | Web UI for sleep, heart rate and habits | 📝 planned |
 | [`ml/`](ml) | Sleep-stage model and habit ↔ sleep insights (Python) | 📝 planned |
 | [`docs/`](docs) | Architecture notes, screenshots | |
