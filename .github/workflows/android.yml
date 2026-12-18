@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v6
 
       # AGP 9.0.1 requires JDK 17 to run, and the Gradle 9.1.0 wrapper supports it.
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
