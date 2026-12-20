@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
+      # The backend packages and serves these files.
+      - 'dashboard/**'
       # BatchIngestionTest replays the example request published in this doc.
       - 'docs/api-ingestion.md'
       - '.github/workflows/backend.yml'
@@ -12,6 +14,8 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
+      # The backend packages and serves these files.
+      - 'dashboard/**'
       # BatchIngestionTest replays the example request published in this doc.
       - 'docs/api-ingestion.md'
       - '.github/workflows/backend.yml'

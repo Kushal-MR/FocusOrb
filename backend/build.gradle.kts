@@ -42,6 +42,13 @@ dependencies {
 // the Postgres connection: this PC reports the legacy alias "Asia/Calcutta".)
 val utc = "-Duser.timezone=UTC"
 
+tasks.processResources {
+	from(layout.projectDirectory.dir("../dashboard")) {
+		into("static")
+		exclude("README.md")
+	}
+}
+
 tasks.withType<Test> {
 	useJUnitPlatform()
 	jvmArgs(utc)

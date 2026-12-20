@@ -1,11 +1,9 @@
 # dashboard
 
-Plain HTML/CSS/JavaScript web UI over the backend's read API.
+Open the running FocusOrb backend at its root URL, such as <http://localhost:8080/> for local development, and enter a registered device token. See the [backend README](../backend/README.md) for setup and device registration.
 
-**Status:** not started — a one-chart page lands with Milestone 3, the full dashboard is Milestone 5.
+The dashboard shows the 14 dates ending on the latest date with synced sleep. Each bar runs from bedtime to wake time and uses the offsets recorded on the phone. Blank dates have no qualifying night. Hover over or tab to a bar for time asleep and overnight heart rate, or expand **Sleep data table** for the same information as text. The average time asleep uses recorded nights.
 
-## Planned views
-- Sleep timing per night (bedtime, wake time, duration, naps shown separately)
-- Overnight heart rate
-- Water and focus sessions per day
-- Estimated sleep stages once the ML model exists
+The browser stores the token in local storage for the backend's origin and sends it in the `Authorization` header. Use **Forget token** to clear it from this browser. A rejected token returns you to the prompt.
+
+The source files are `index.html`, `style.css` and `app.js`. The backend's `processResources` task packages them as static files, so they need no separate server or frontend build.

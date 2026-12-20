@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FocusOrb Sleep</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="app.js" defer></script>
+</head>
+<body>
+    <main>
+        <header class="page-header">
+            <h1>FocusOrb Sleep</h1>
+            <button id="forget-token" type="button" hidden>Forget token</button>
+        </header>
+
+        <p id="status" role="status" hidden></p>
+        <button id="retry" type="button" hidden>Retry</button>
+
+        <form id="token-form" hidden>
+            <label for="device-token">Device token</label>
+            <div class="token-controls">
+                <input id="device-token" type="password" autocomplete="off" autocapitalize="none"
+                       spellcheck="false" required>
+                <button type="submit">Open dashboard</button>
+            </div>
+        </form>
+        <noscript>Enable JavaScript to view the sleep dashboard.</noscript>
+
+        <section id="dashboard" aria-labelledby="period" hidden>
+            <h2 id="period">Last 14 nights</h2>
+            <dl class="figures">
+                <div>
+                    <dt>Average time asleep</dt>
+                    <dd id="average-sleep"></dd>
+                </div>
+                <div>
+                    <dt>Nights recorded</dt>
+                    <dd id="nights-recorded"></dd>
+                </div>
+            </dl>
+
+            <figure id="chart" hidden>
+                <svg id="sleep-chart" role="group" aria-label="Sleep timing by wake date"></svg>
+                <figcaption id="chart-detail">Hover over a bar or focus it for details.</figcaption>
+            </figure>
+
+            <details id="night-details">
+                <summary>Sleep data table</summary>
+                <div class="table-scroll" role="region" aria-label="Sleep data table" tabindex="0">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Wake date</th>
+                                <th scope="col">Bedtime</th>
+                                <th scope="col">Wake time</th>
+                                <th scope="col">Time asleep</th>
+                                <th scope="col">Average HR</th>
+                                <th scope="col">Lowest HR</th>
+                            </tr>
+                        </thead>
+                        <tbody id="night-rows"></tbody>
+                    </table>
+                </div>
+            </details>
+        </section>
+    </main>
+</body>
+</html>

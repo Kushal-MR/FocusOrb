@@ -21,7 +21,8 @@ class DeviceAuthentication implements HandlerInterceptor, WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(this).addPathPatterns("/api/v1/batches");
+        // Everything under /api needs a token, so a new endpoint is protected by default.
+        registry.addInterceptor(this).addPathPatterns("/api/**");
     }
 
     @Override
