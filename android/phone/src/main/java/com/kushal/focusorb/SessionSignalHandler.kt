@@ -2,6 +2,8 @@ package com.kushal.focusorb
 
 import android.content.Context
 import android.util.Log
+import com.kushal.focusorb.sync.core.Outcome
+import com.kushal.focusorb.sync.db.SyncDatabase
 
 /**
  * What the phone does when the watch starts or ends a session.
@@ -14,7 +16,11 @@ object SessionSignalHandler {
 
     private const val TAG = "SessionSignal"
 
+    @Synchronized
     fun onStarted(context: Context, started: SessionMessage.Started?) {
+        // A delayed duplicate start must not re-arm the shield for a closed session.
+        expireIfNeeded(context)
+        if (started != null && SyncDatabase.get(context).dao().session(started.sessionId)?.endedAt != null) return
         SessionStateStore.startSession(context, started)
         SessionHistoryStore.onSessionStarted(
             context,
@@ -24,6 +30,14 @@ object SessionSignalHandler {
         startShield(context)
     }
 
+    @Synchronized
+    fun onDistraction(context: Context, sessionId: Long, packageName: String) {
+        if (sessionId == SessionStateStore.currentSessionId(context) && SessionStateStore.isSessionActive(context)) {
+            SessionHistoryStore.onDistraction(context, sessionId, packageName)
+        }
+    }
+
+    @Synchronized
     fun onEnded(context: Context, ended: SessionMessage.Ended?) {
         // An "ended" for some earlier session — say, one delayed in transit
         // past the start of the next — must not cut short the one running now.
@@ -31,9 +45,9 @@ object SessionSignalHandler {
             Log.w(TAG, "Ignoring stale end for session ${ended.sessionId}")
             return
         }
+        recordOutcome(context, ended)
         SessionStateStore.endSession(context)
         FocusShieldService.stop(context)
-        recordOutcome(context, ended)
     }
 
     /**
@@ -43,12 +57,22 @@ object SessionSignalHandler {
      */
     private fun recordOutcome(context: Context, ended: SessionMessage.Ended?) {
         val outcome = when (ended?.outcome) {
-            SessionMessage.Outcome.PAUSED -> return
-            SessionMessage.Outcome.COMPLETED -> SessionHistoryStore.Outcome.COMPLETED
-            SessionMessage.Outcome.SHATTERED -> SessionHistoryStore.Outcome.SHATTERED
-            SessionMessage.Outcome.CANCELLED, null -> SessionHistoryStore.Outcome.CANCELLED
+            SessionMessage.Outcome.PAUSED -> return SessionHistoryStore.onPause(context, SessionStateStore.currentSessionId(context))
+            SessionMessage.Outcome.COMPLETED -> Outcome.COMPLETED
+            SessionMessage.Outcome.SHATTERED -> Outcome.SHATTERED
+            SessionMessage.Outcome.CANCELLED, null -> Outcome.CANCELLED
         }
         SessionHistoryStore.onSessionEnded(context, SessionStateStore.currentSessionId(context), outcome)
+    }
+
+    /** Check and close under the same lock as a new start. Otherwise a slow
+     * shield poll could expire the replacement session using the previous deadline. */
+    @Synchronized
+    fun expireIfNeeded(context: Context) {
+        if (!SessionStateStore.hasExpired(context)) return
+        SessionHistoryStore.onSessionEnded(context, SessionStateStore.currentSessionId(context),
+            Outcome.EXPIRED, SessionStateStore.expiry(context))
+        SessionStateStore.endSession(context)
     }
 
     /**

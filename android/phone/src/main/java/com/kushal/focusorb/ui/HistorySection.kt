@@ -30,7 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kushal.focusorb.SessionHistoryStore
-import com.kushal.focusorb.SessionHistoryStore.Outcome
+import com.kushal.focusorb.sync.core.Outcome
 
 /** Sessions shown on the dashboard before "See all". */
 private const val PREVIEW_COUNT = 5

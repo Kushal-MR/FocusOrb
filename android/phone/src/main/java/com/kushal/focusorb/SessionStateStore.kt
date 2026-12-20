@@ -56,6 +56,8 @@ object SessionStateStore {
     /** The current (or most recent) session's ID, or 0 if none. */
     fun currentSessionId(context: Context): Long = prefs(context).getLong(KEY_SESSION_ID, 0L)
 
+    fun expiry(context: Context): Long = prefs(context).getLong(KEY_EXPIRES_AT, 0L)
+
     fun plannedMinutes(context: Context): Int = prefs(context).getInt(KEY_PLANNED_MINUTES, 0)
 
     /** Records a session start; [started] is null for a legacy empty payload. */

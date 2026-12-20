@@ -18,7 +18,7 @@ The owner is a 2nd-year CSE student building this to **learn** (Spring Boot, SQL
 | `android/watch` | Wear OS app (Kotlin, Compose for Wear) | |
 | `android/phone` | Phone app (Kotlin, Compose M3): focus shield; Health Connect sync, NFC and upload queue go HERE | |
 | `android/spike-healthconnect` | Milestone 0 throwaway spike, applicationId `com.kushal.focusorb.spike` | `./gradlew :spike-healthconnect:testDebugUnitTest` |
-| `backend/` | Spring Boot, Java, Postgres, Flyway — not started | |
+| `backend/` | Spring Boot, Java, Postgres, Flyway — schema V1 + ingestion API done | `cd backend && ./gradlew test` (needs Docker) |
 | `dashboard/`, `ml/` | not started | |
 | `docs/architecture.md` | data flow + design decisions — **read before proposing designs** | |
 | `tools/apply_icons.py` | regenerates launcher icons | |

@@ -1,0 +1,7 @@
+<full-backup-content>
+    <exclude domain="database" path="sync.db" />
+    <exclude domain="database" path="sync.db-wal" />
+    <exclude domain="database" path="sync.db-shm" />
+    <exclude domain="database" path="sync.db-journal" />
+    <exclude domain="sharedpref" path="sync_credentials.xml" />
+</full-backup-content>

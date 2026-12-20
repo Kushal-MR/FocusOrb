@@ -1,4 +1,4 @@
-# Milestone 3 phone sync — review draft
+# Milestone 3 phone sync
 
 ## Room outbox
 
@@ -53,3 +53,30 @@ Upload focus sessions once their final fields are known.
 ## Decisions (Kushal + Claude, 2026-12-10)
 1. **Token-expiry recovery re-reads from the last successful sync, minus a 2-day margin**, not a fixed 30 days. A fixed window loses data whenever the phone went more than 30 days without syncing. The phone stores the time of its last successful sync for each record type.
 2. **Legacy `SessionHistoryStore` sessions are not migrated or uploaded.** They were mostly test sessions; the new Room history starts empty.
+
+## Corrections before implementation (Claude, 2026-12-19)
+Where these disagree with the draft above, **these win**.
+
+1. **Cap batches by bytes as well as items.** Android reads Room rows through a ~2 MB `CursorWindow`, so a larger BLOB can be written but never read back, and the batch is stuck forever. A batch closes at 1,000 items **or** 1 MiB of JSON. HR items also obey the API's sample caps. One item that alone exceeds 1 MiB stores its body in a file, or is split if the API allows it; OHealth's one-sample records never get near this.
+2. **Never mix health items with our own events in one batch.** The server rejects a batch as a whole, so one bad focus session would otherwise block up to 999 valid heart-rate readings. Each item has a `lane` (`health` / `event`), and a batch takes items from one lane only.
+3. **The sender is enqueued with `APPEND_OR_REPLACE`, not `KEEP`.** With `KEEP`, work queued while the sender is finishing its last check is dropped, and the new items wait up to six hours for the sweep. Appending always runs once more.
+4. **Backfill walks time windows, not saved page tokens.** The cursor stores "backfilled up to T", and each step reads one 7-day window completely and commits its items with the new T in one transaction. Nothing guarantees that a Health Connect page token survives a process restart. A repeated window is harmless because the server is newer-wins.
+5. **Backfill has back-pressure.** 14 months is about 300,000 readings, far too much to queue while the PC is off. Collection pauses when more than 20,000 items are pending and resumes after the sender drains them. It starts from the oldest record Health Connect returns, not a hardcoded date.
+6. **Sync state is excluded from Android backup.** The phone app has `allowBackup="true"`. Restoring an old outbox, cursor or device token onto a new phone would replay stale positions. The sync database and credential preferences are excluded from both cloud backup and device transfer.
+7. **The connection is HTTPS.** Android blocks plain HTTP by default, and that stays true in release builds. `tailscale serve` gives the PC a real certificate. Debug builds additionally allow `http://localhost`, for testing over USB with `adb reverse`.
+8. **The device token is encrypted at rest** with an Android Keystore AES-GCM key and is never logged.
+9. **Timestamps are truncated to microseconds** before encoding, because the API rejects anything finer.
+10. **Focus session UUIDs are derived from the watch's session ID** (`UUID.nameUUIDFromBytes("focusorb:watch-session:<id>")`), so a duplicate "started" message cannot create a second session. Sessions with `plannedMinutes <= 0` (very old watch builds) stay local, because the API requires a positive length.
+11. **400, 409, 413 and 415 park the batch; 401 pauses the sender.** Everything else retries, including 404 and redirects: those mean a wrong address, and parking would set aside the whole queue one batch at a time.
+12. **Sleep nights are computed on read for now**, by a pure Java rule in the backend. A stored `sleep_night` table arrives when ML needs to join against it. Fourteen nights are cheap to compute, and a stored table would need invalidating every time OHealth rewrites a session.
+
+### Night rule (backend)
+- Use live sleep sessions only. Sessions less than 90 minutes apart form one block; the spike saw one 38-minute split.
+- A block belongs to the **local date it ends on**, using the session's own end offset.
+- For each date, the longest block of at least 3 hours is the night. Every other block is a nap.
+- `asleepMinutes` is the merged session time. `inBedMinutes` is the block's start to its end.
+
+## First real run (2026-12-20)
+OnePlus CPH2707 to the PC over USB (`adb reverse`). The whole history arrived: 236,359 heart-rate records (304,744 samples), 598 sleep sessions and 404 resting readings. The link was cut mid-upload; the app showed the error, then finished by itself with nothing pending or parked.
+
+For ML: 3,249 timestamps have more than one heart-rate reading, and 2,825 of those disagree on bpm. All are from before 2026-11-05. The raw archive keeps every reading, so the derived layer must pick one or average them.

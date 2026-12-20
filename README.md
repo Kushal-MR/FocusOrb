@@ -60,9 +60,9 @@ FocusOrb is growing into a self-hosted focus, habits and sleep system: the phone
 | Folder | What | Status |
 |---|---|---|
 | [`android/watch`](android/watch) | Wear OS focus timer | ✅ shipped |
-| [`android/phone`](android/phone) | Focus shield; next: Health Connect sync, NFC, upload queue | ✅ shield shipped · 🚧 sync planned |
-| [`backend/`](backend) | Spring Boot (Java) + PostgreSQL ingestion and read API | ✅ [ingestion API](docs/api-ingestion.md) · 📝 read API planned |
-| [`dashboard/`](dashboard) | Web UI for sleep, heart rate and habits | 📝 planned |
+| [`android/phone`](android/phone) | Focus shield, Health Connect sync and upload queue; next: NFC | ✅ shield shipped · ✅ sync built |
+| [`backend/`](backend) | Spring Boot (Java) + PostgreSQL ingestion and read API | ✅ [ingestion API](docs/api-ingestion.md) · ✅ sleep nights API |
+| [`dashboard/`](dashboard) | Web UI for sleep, heart rate and habits | 🚧 first page: last 14 nights |
 | [`ml/`](ml) | Sleep-stage model and habit ↔ sleep insights (Python) | 📝 planned |
 | [`docs/`](docs) | Architecture notes, screenshots | |
 | [`tools/`](tools) | `apply_icons.py` — regenerates both apps' launcher icons from `art/` | |

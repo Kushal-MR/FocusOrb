@@ -72,7 +72,10 @@ class FocusShieldService : Service() {
 
         if (!SessionStateStore.isSessionActive(this)) {
             Log.d(TAG, "No active session — shield standing down.")
-            stopSelf()
+            scope.launch {
+                SessionSignalHandler.expireIfNeeded(this@FocusShieldService)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
 
@@ -99,19 +102,13 @@ class FocusShieldService : Service() {
             if (!SessionStateStore.isSessionActive(this@FocusShieldService)) {
                 // Past its expiry with no "ended" from the watch: the watch app
                 // most likely died mid-session. Close the session out ourselves.
-                if (SessionStateStore.hasExpired(this@FocusShieldService)) {
-                    Log.w(TAG, "Session expired without an end signal — standing down.")
-                    SessionStateStore.endSession(this@FocusShieldService)
-                    SessionHistoryStore.onSessionEnded(
-                        this@FocusShieldService,
-                        SessionStateStore.currentSessionId(this@FocusShieldService),
-                        SessionHistoryStore.Outcome.EXPIRED
-                    )
-                }
+                SessionSignalHandler.expireIfNeeded(this@FocusShieldService)
+                if (SessionStateStore.isSessionActive(this@FocusShieldService)) continue
                 stopSelf()
                 return
             }
 
+            val sessionId = SessionStateStore.currentSessionId(this@FocusShieldService)
             val foreground = tracker.currentForegroundPackage()
             // Re-read every poll so dashboard toggles apply mid-session.
             val blocked = BlocklistStore.getBlockedPackages(this@FocusShieldService)
@@ -125,9 +122,9 @@ class FocusShieldService : Service() {
                         Log.d(TAG, "DISTRACTION: $foreground")
                         // Count the visit, not the ticks: three poison ticks in
                         // one app are still one distraction.
-                        SessionHistoryStore.onDistraction(
+                        SessionSignalHandler.onDistraction(
                             this@FocusShieldService,
-                            SessionStateStore.currentSessionId(this@FocusShieldService),
+                            sessionId,
                             foreground
                         )
                     } else {

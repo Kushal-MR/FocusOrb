@@ -1,0 +1,66 @@
+[
+  {
+    "type": "hc_sleep_upsert",
+    "hcId": "sleep-241",
+    "startTime": "2026-12-08T18:00:00Z",
+    "endTime": "2026-12-09T01:00:00Z",
+    "startZoneOffsetS": 19800,
+    "endZoneOffsetS": 19800,
+    "stages": null,
+    "dataOrigin": "com.heytap.health.international",
+    "hcLastModified": "2026-12-09T01:03:00Z"
+  },
+  {
+    "type": "hc_heart_rate_upsert",
+    "record": {
+      "hcId": "hr-921",
+      "startTime": "2026-12-08T23:00:00Z",
+      "endTime": "2026-12-08T23:00:00Z",
+      "startZoneOffsetS": 19800,
+      "endZoneOffsetS": 19800,
+      "dataOrigin": "com.heytap.health.international",
+      "hcLastModified": "2026-12-09T01:03:00Z"
+    },
+    "samples": [
+      {
+        "sampleTime": "2026-12-08T23:00:00Z",
+        "bpm": 58
+      }
+    ]
+  },
+  {
+    "type": "hc_resting_heart_rate_upsert",
+    "hcId": "rest-18",
+    "time": "2026-12-09T03:00:00Z",
+    "zoneOffsetS": 19800,
+    "bpm": 61,
+    "dataOrigin": "com.heytap.health.international",
+    "hcLastModified": "2026-12-09T03:01:00Z"
+  },
+  {
+    "type": "hc_delete",
+    "recordType": "heart_rate",
+    "hcId": "hr-920",
+    "observedAt": "2026-12-09T03:02:00Z"
+  },
+  {
+    "type": "sync_gap",
+    "recordType": "sleep",
+    "windowStart": "2026-11-09T00:00:00Z",
+    "windowEnd": "2026-12-09T00:00:00Z"
+  },
+  {
+    "type": "focus_session",
+    "sessionId": "6c2635a6-bf20-3a9f-a8a6-e919abd52c7b",
+    "startedAt": "2026-12-09T04:00:00Z",
+    "endedAt": "2026-12-09T04:25:00Z",
+    "zoneOffsetS": 19800,
+    "plannedMinutes": 25,
+    "outcome": "completed",
+    "distractions": 1,
+    "distractionsPerApp": {
+      "com.instagram.android": 1
+    },
+    "startedBy": "watch"
+  }
+]

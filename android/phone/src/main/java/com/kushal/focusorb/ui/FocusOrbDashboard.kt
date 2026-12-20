@@ -18,6 +18,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +44,9 @@ import com.kushal.focusorb.FocusShieldService
 import com.kushal.focusorb.InstalledApp
 import com.kushal.focusorb.InstalledAppsRepository
 import com.kushal.focusorb.SessionHistoryStore
+import com.kushal.focusorb.SessionSignalHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.kushal.focusorb.SessionStateStore
 
 // ── Palette ──────────────────────────────────────────────────────────────
@@ -74,17 +78,20 @@ fun FocusOrbDashboard() {
     // ── Session history ──────────────────────────────────────────────
     // Sessions are recorded in the background while the user is elsewhere,
     // so refresh whenever they come back to the dashboard.
-    var history by remember { mutableStateOf(SessionHistoryStore.entries(context)) }
-    var week by remember { mutableStateOf(SessionHistoryStore.weekSummary(context)) }
+    val history by remember(context) { SessionHistoryStore.history(context) }.collectAsState(emptyList())
+    val week = SessionHistoryStore.weekSummary(history)
     var openSessionId by remember { mutableStateOf<Long?>(null) }
 
-    LaunchedEffect(lifecycleOwner) {
+    // Room can publish a start, pause or resume while this screen is already visible.
+    val latest = history.firstOrNull()
+    LaunchedEffect(lifecycleOwner, latest?.sessionId, latest?.outcome, latest?.paused) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // An update or reboot can kill the shield before its last poll.
+            withContext(Dispatchers.IO) { SessionSignalHandler.expireIfNeeded(context) }
             setupStatus = SetupStatus.read(context)
-            history = SessionHistoryStore.entries(context)
-            week = SessionHistoryStore.weekSummary(context)
             openSessionId = SessionStateStore.currentSessionId(context)
-                .takeIf { SessionStateStore.isSessionActive(context) }
+                .takeIf { SessionStateStore.isSessionActive(context) &&
+                    (latest?.sessionId != it || (latest.outcome == null && !latest.paused)) }
 
             // The shield can be gone while the session is still live — an app
             // update kills the process, and START_STICKY does not cover that.
@@ -182,6 +189,7 @@ fun FocusOrbDashboard() {
         item {
             SetupSection(status = setupStatus, context = context, sessionActive = openSessionId != null)
         }
+        item { SyncSection() }
 
         // ── History ──────────────────────────────────────────────────
         item {
