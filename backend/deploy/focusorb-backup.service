@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up the FocusOrb database
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=focusorb
+Group=focusorb
+ExecStart=/usr/local/bin/focusorb-backup
+# Only use the disk when nothing else wants it, so a film keeps playing smoothly.
+Nice=19
+IOSchedulingClass=idle

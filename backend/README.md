@@ -14,7 +14,7 @@ Spring Boot (Java) + PostgreSQL. The permanent archive for everything the phone 
 ## Planned stack
 Java · Spring Boot · PostgreSQL · Flyway migrations · `JdbcClient` (handwritten SQL) · Testcontainers · Docker Compose
 
-Runs on a home PC in Docker; the phone reaches it over Tailscale.
+Runs on a home Linux laptop without Docker ([setup](deploy/README.md)); the phone reaches it over Tailscale. Docker is only used for development and tests.
 
 ## Run locally
 

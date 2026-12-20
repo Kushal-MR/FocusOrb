@@ -1,0 +1,44 @@
+# FocusOrb server: ingestion API, sleep API and dashboard.
+# Installed to /etc/systemd/system/focusorb.service by install.sh.
+
+[Unit]
+Description=FocusOrb server
+After=postgresql.service network.target
+Wants=postgresql.service
+
+[Service]
+User=focusorb
+Group=focusorb
+# Holds the database password, readable only by root. systemd reads it before
+# switching to the focusorb user.
+EnvironmentFile=/etc/focusorb/focusorb.env
+# The server used about 40 MB of heap on the development laptop, so 160 MB is generous.
+# SerialGC is the collector with the smallest footprint, which suits a small heap.
+ExecStart=/usr/bin/java -Xmx160m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Duser.timezone=UTC -jar /opt/focusorb/focusorb.jar
+# A JVM stopped by systemd's normal signal exits with 143.
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=300
+
+# This laptop's main job is Jellyfin, so FocusOrb gives way. The default weight is 100:
+# when both want the CPU, Jellyfin gets about five times as much. An idle CPU is not limited.
+CPUWeight=20
+IOWeight=20
+# A leak restarts FocusOrb instead of pushing Jellyfin out of memory.
+MemoryMax=450M
+
+# The server only needs its jar, Postgres over localhost and a temporary directory.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

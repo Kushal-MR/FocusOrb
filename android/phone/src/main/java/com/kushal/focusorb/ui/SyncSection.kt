@@ -53,7 +53,8 @@ internal fun SyncSection() {
         colors = CardDefaults.cardColors(containerColor = CardSurface, contentColor = TextPrimary)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Sync", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(url, { url = it }, label = { Text("Server URL") }, singleLine = true)
+            OutlinedTextField(url, { url = it }, label = { Text("Server URL") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             OutlinedTextField(token, { token = it }, label = { Text("Device token") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = PasswordVisualTransformation())

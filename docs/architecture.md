@@ -31,7 +31,7 @@ FocusOrb watch app ◄──Data Layer──► phone app            WorkManager
 
 **Time.** Instants are stored as `timestamptz` alongside the device's zone offset; "which night" is decided in local time.
 
-**Hosting.** Docker on a home PC, reachable from the phone over Tailscale. The phone's offline queue holds data while the PC is off.
+**Hosting.** A home Linux laptop running Postgres and the server as systemd services, reachable from the phone over Tailscale. It is off most of the time: the phone's queue holds data until it is on, and checks for it every hour.
 
 ## Known data facts
 - OHealth writes sleep sessions (start/end only, no stages), heart rate every ~2 min (~700 readings/day), and daily resting heart rate.

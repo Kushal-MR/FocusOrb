@@ -1,0 +1,12 @@
+# This laptop is off most of the time, so "every night at 4 am" would almost never run.
+# Check 5 minutes after it starts, then every 30 minutes. The script does nothing
+# unless the phone has uploaded something since the last backup.
+[Unit]
+Description=Back up FocusOrb while this computer is on
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=timers.target

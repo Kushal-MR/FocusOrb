@@ -80,3 +80,6 @@ Where these disagree with the draft above, **these win**.
 OnePlus CPH2707 to the PC over USB (`adb reverse`). The whole history arrived: 236,359 heart-rate records (304,744 samples), 598 sleep sessions and 404 resting readings. The link was cut mid-upload; the app showed the error, then finished by itself with nothing pending or parked.
 
 For ML: 3,249 timestamps have more than one heart-rate reading, and 2,825 of those disagree on bpm. All are from before 2026-11-05. The raw archive keeps every reading, so the derived layer must pick one or average them.
+
+## Live on the home server (2026-12-20)
+The history was moved to the home laptop with a database backup, and the phone now uploads there over Tailscale. A focus session cancelled on the watch was on the server 1.4 seconds later. The phone's retry delay no longer grows to five hours: it gives up after a few quick tries and checks again every hour, because the server is off most of the time.

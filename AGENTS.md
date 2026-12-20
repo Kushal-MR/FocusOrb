@@ -25,7 +25,7 @@ The owner is a 2nd-year CSE student building this to **learn** (Spring Boot, SQL
 
 ## Decisions already made (don't relitigate without a strong reason)
 - **One phone app.** Wearable Data Layer needs the same applicationId (`com.kushal.focusorb`) + signing key on watch and phone, so new phone features go in `android/phone`, never a second app.
-- **Backend:** Java Spring Boot, PostgreSQL in Docker on a home PC, reached from the phone over Tailscale. Data access with `JdbcClient` + handwritten SQL (not JPA). Flyway migrations. Testcontainers tests. GitHub Actions CI.
+- **Backend:** Java Spring Boot, PostgreSQL on a home Linux laptop (systemd, no Docker there; Docker for dev/tests), off most of the time, reached from the phone over Tailscale. Data access with `JdbcClient` + handwritten SQL (not JPA). Flyway migrations. Testcontainers tests. GitHub Actions CI.
 - **Idempotency:** NFC taps and focus sessions are immutable events with client UUIDs + `ON CONFLICT DO NOTHING`. Focus sessions are uploaded only once finished. Health Connect records are mutable/deletable → key on HC `metadata.id`, **upsert only if newer** (`lastModifiedTime`), soft delete.
 - **Raw vs derived:** raw tables written only by ingestion; cleaned/merged nights, nap separation and ML predictions (with `model_version`) live in recomputable derived tables.
 - **Time:** store `timestamptz` + the source zone offset; "which night" is decided in local time.

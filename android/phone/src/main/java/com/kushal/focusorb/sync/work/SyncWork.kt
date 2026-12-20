@@ -29,8 +29,11 @@ object SyncWork {
         val wm = WorkManager.getInstance(context)
         wm.enqueueUniquePeriodicWork("hc-collect", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<CollectWorker>(6, TimeUnit.HOURS).build())
-        wm.enqueueUniquePeriodicWork("outbox-sweep", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<SweepWorker>(6, TimeUnit.HOURS).build())
+        // Hourly because the server is a laptop that may be on for only a few hours.
+        // UPDATE applies a changed interval to phones that already scheduled this job.
+        wm.enqueueUniquePeriodicWork("outbox-sweep", ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<SweepWorker>(1, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
     fun collect(context: Context) {
         WorkManager.getInstance(context).enqueueUniqueWork("hc-now", ExistingWorkPolicy.APPEND_OR_REPLACE,
@@ -39,8 +42,8 @@ object SyncWork {
     /** Background triggers append, so an item queued while the sender is finishing is never missed. */
     fun send(context: Context) = send(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
 
-    /** The owner pressed a button. Appending would wait behind a sender whose retry
-     * delay can reach five hours. Replacing it mid-upload is safe: the batch is frozen,
+    /** The owner pressed a button. Appending would wait behind a sender that is
+     * between retries. Replacing it mid-upload is safe: the batch is frozen,
      * and the server recognises a repeat. */
     fun syncNow(context: Context) {
         WorkManager.getInstance(context).enqueueUniqueWork("hc-now", ExistingWorkPolicy.REPLACE,
@@ -84,12 +87,18 @@ class CollectWorker(val ctx: Context, params: WorkerParameters) : CoroutineWorke
 class SweepWorker(val ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         Outbox(SyncDatabase.get(ctx), ctx.noBackupFilesDir).cleanUnusedFiles()
-        SyncWork.send(ctx)
+        if (SyncDatabase.get(ctx).dao().count() > 0) SyncWork.send(ctx)
         return Result.success()
     }
 }
 
 class SendWorker(val ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+    /** Three quick retries cover a network blip. After that the server is probably off.
+     * WorkManager's doubling delay would grow to five hours and could sleep through the
+     * whole time the server is on, so stop here and let the hourly sweep try again.
+     * Nothing is lost: the batch stays in the outbox. */
+    private fun retryOrStop() = if (runAttemptCount < 3) Result.retry() else Result.failure()
+
     override fun doWork(): Result {
         val settings = ServerSettings(ctx)
         val box = Outbox(SyncDatabase.get(ctx), ctx.noBackupFilesDir)
@@ -102,7 +111,7 @@ class SendWorker(val ctx: Context, params: WorkerParameters) : Worker(ctx, param
             if (batch.state == "parked") continue
             val reply = try { post(credentials, batch, box) } catch (e: IOException) {
                 box.dao.save(Status("send_error", "Could not reach the server: " + (e.message ?: e.javaClass.simpleName)))
-                return Result.retry()
+                return retryOrStop()
             }
             when (decision(reply.status)) {
                 Action.ACCEPT -> {
@@ -110,7 +119,7 @@ class SendWorker(val ctx: Context, params: WorkerParameters) : Worker(ctx, param
                 }
                 Action.RETRY -> {
                     box.dao.save(Status("send_error", reply.detail))
-                    return Result.retry()
+                    return retryOrStop()
                 }
                 Action.PAUSE -> {
                     box.dao.save(Status("paused", credentials.revision))

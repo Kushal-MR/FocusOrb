@@ -31,7 +31,8 @@ class ServerSettings(private val context: Context) {
     }
 
     private fun address(input: String): URI {
-        val uri = URI(input.trim().trimEnd('/'))
+        // Some keyboards add a space after each dot, even in a field meant for addresses.
+        val uri = URI(input.filterNot { it.isWhitespace() }.trimEnd('/'))
         val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         require(!uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null &&
             uri.path.isNullOrEmpty() && (uri.scheme == "https" ||

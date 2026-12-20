@@ -1,0 +1,11 @@
+#!/bin/bash
+# Usage: sudo focusorb-register-device <name>
+# Creates a token for a phone or browser and prints it once.
+set -euo pipefail
+[ "$(id -u)" = 0 ] && [ $# = 1 ] || { echo "Usage: sudo focusorb-register-device <name>" >&2; exit 1; }
+set -a
+. /etc/focusorb/focusorb.env
+set +a
+cd /
+runuser -u focusorb -- /usr/bin/java -Xmx160m -Duser.timezone=UTC -Dlogging.level.root=WARN \
+    -Dspring.main.banner-mode=off -jar /opt/focusorb/focusorb.jar "--focusorb.register-device=$1"

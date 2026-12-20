@@ -1,0 +1,26 @@
+#!/bin/bash
+# One backup file per day, newest 14 kept. Installed to /usr/local/bin by install.sh.
+set -euo pipefail
+dir=${FOCUSORB_BACKUP_DIR:-/var/backups/focusorb}
+umask 027
+
+last=$(psql -d focusorb -Atc "SELECT COALESCE(floor(extract(epoch FROM max(received_at))), 0)::bigint FROM upload_batch")
+newest=$(find "$dir" -name 'focusorb-*.dump' -printf '%T@\n' | sort -n | tail -1)
+if [ -n "$newest" ] && [ "${newest%.*}" -gt "$last" ]; then
+    echo "Nothing new since the last backup."
+    exit 0
+fi
+
+# The file's time must be from before the dump began. An upload that arrives during
+# the dump is not in it, and must still count as new next time.
+started=$(date +%s)
+file="$dir/focusorb-$(date +%F).dump"
+trap 'rm -f "$file.part"' EXIT
+pg_dump -Fc -d focusorb -f "$file.part"
+# A backup that cannot be read is worse than none, so check before replacing a good one.
+pg_restore --list "$file.part" > /dev/null
+touch -d "@$started" "$file.part"
+mv "$file.part" "$file"
+echo "Saved $file ($(du -h "$file" | cut -f1))."
+
+find "$dir" -name 'focusorb-*.dump' | sort -r | tail -n +15 | xargs -r rm --
