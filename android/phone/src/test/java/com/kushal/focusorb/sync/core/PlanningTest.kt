@@ -39,11 +39,23 @@ class PlanningTest {
         assertEquals(listOf(row(1), row(3)), plan(id, listOf(row(1), row(2).copy(lane = "event"), row(3))))
     }
 
+    @Test fun aRewrittenRecordIsNotDeleted() {
+        assertEquals(listOf("gone"), realDeletions(setOf("rewritten"), listOf("rewritten", "gone")))
+    }
+
+    @Test fun aDeletionIsDatedFromTheLastTimeWeLooked() {
+        val scan = java.time.Instant.parse("2026-12-01T00:00:00Z")
+        val later = scan.plusSeconds(60)
+        assertEquals(scan, deletedAfter(scan, null))
+        assertEquals(later, deletedAfter(scan, later))
+        assertEquals(later, deletedAfter(later, scan))
+    }
+
     @Test fun httpActions() {
         for (code in 100..599) {
             val expected = when {
                 code == 200 -> Action.ACCEPT
-                code == 401 -> Action.PAUSE
+                code == 401 || code == 403 -> Action.PAUSE
                 code in listOf(400, 409, 413, 415) -> Action.PARK
                 else -> Action.RETRY // Includes 404 and redirects: a wrong address, not a bad batch.
             }

@@ -29,11 +29,15 @@ class WatchListenerService : WearableListenerService() {
             PATH_SESSION_STARTED -> {
                 val started = SessionMessage.decodeStarted(messageEvent.data)
                 Log.d(TAG, "SESSION STARTED from watch (node: ${messageEvent.sourceNodeId}): $started")
+                if (SessionMessage.isUnreadable(messageEvent.data, started)) return
+                val running = SessionStateStore.currentSessionId(this).takeIf { SessionStateStore.isSessionActive(this) }
+                if (started != null && !SessionMessage.isCurrent(started, System.currentTimeMillis(), running)) return
                 SessionSignalHandler.onStarted(this, started)
             }
             PATH_SESSION_ENDED -> {
                 val ended = SessionMessage.decodeEnded(messageEvent.data)
                 Log.d(TAG, "SESSION ENDED from watch (node: ${messageEvent.sourceNodeId}): $ended")
+                if (SessionMessage.isUnreadable(messageEvent.data, ended)) return
                 SessionSignalHandler.onEnded(this, ended)
             }
         }

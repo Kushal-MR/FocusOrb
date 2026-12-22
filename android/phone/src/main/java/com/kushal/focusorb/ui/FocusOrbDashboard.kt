@@ -1,41 +1,40 @@
 package com.kushal.focusorb.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
+import java.time.ZoneId
+import java.time.Instant
+import java.time.Duration
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -43,43 +42,68 @@ import com.kushal.focusorb.BlocklistStore
 import com.kushal.focusorb.FocusShieldService
 import com.kushal.focusorb.InstalledApp
 import com.kushal.focusorb.InstalledAppsRepository
+import com.kushal.focusorb.R
 import com.kushal.focusorb.SessionHistoryStore
 import com.kushal.focusorb.SessionSignalHandler
+import com.kushal.focusorb.SessionStateStore
+import com.kushal.focusorb.insights.FocusRepository
+import com.kushal.focusorb.insights.SleepDay
+import com.kushal.focusorb.insights.SleepRepository
+import com.kushal.focusorb.insights.SleepResult
+import com.kushal.focusorb.sync.db.SyncDatabase
+import com.kushal.focusorb.ui.theme.Ink
+import com.kushal.focusorb.ui.theme.InkMuted
+import com.kushal.focusorb.ui.theme.Line
+import com.kushal.focusorb.ui.theme.Night
+import com.kushal.focusorb.ui.theme.NightSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.kushal.focusorb.SessionStateStore
+import java.time.LocalDate
 
-// ── Palette ──────────────────────────────────────────────────────────────
-// Deliberately monochrome: the phone is a settings-and-history screen, and the
-// colour lives on the watch. Shared with the other dashboard sections in ui/.
-internal val SurfaceBlack       = Color(0xFF0A0A0C)
-internal val CardSurface        = Color(0xFF141417)
-internal val TextPrimary        = Color(0xFFF2F2F2)
-internal val TextSecondary      = Color(0xFF8E8E93)
-internal val DividerColor       = Color(0xFF1C1C1E)
-internal val OutlineColor       = Color(0xFF3A3A3C)
+// Older names, kept so the settings sections share the new palette.
+internal val SurfaceBlack = Night
+internal val CardSurface = NightSurface
+internal val TextPrimary = Ink
+internal val TextSecondary = InkMuted
+internal val DividerColor = Line
+internal val OutlineColor = InkMuted
+
+private enum class Screen { TODAY, FOCUS, SETTINGS, PICKER }
+
+/** How many days before today "your usual" looks at. */
+private const val USUAL_DAYS = 28L
 
 /**
- * FocusOrbDashboard — The top-level Compose screen.
- *
- * Shows the setup checklist and the blocklist, and swaps to [AppPickerScreen]
- * to add apps. [BlocklistStore] is the source of truth; the in-memory set
- * here only mirrors it so the UI recomposes on change.
+ * The whole app: two tabs, plus Settings. This level owns everything the
+ * screens share, so switching tabs doesn't load it again.
  */
 @Composable
 fun FocusOrbDashboard() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // ── Setup status ─────────────────────────────────────────────────
-    // Re-checked every time the Activity resumes (e.g., returning from Settings).
+    // Re-read on every return to the app: from Settings, or on a new day.
     var setupStatus by remember { mutableStateOf(SetupStatus.read(context)) }
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    var sleep by remember { mutableStateOf<SleepResult<List<SleepDay>>?>(null) }
+    val sleepRepository = remember { SleepRepository(context) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                today = LocalDate.now()
+                val read = sleepRepository.nights(1, today)
+                sleep = read
+                // The app can stay open past midnight, and OnePlus Health can save a night
+                // some time after waking. Look again then, without reading all the time.
+                val midnight = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
+                val untilMidnight = Duration.between(Instant.now(), midnight).toMillis().coerceAtLeast(0) + 1000
+                val waiting = read is SleepResult.Available && read.value.none { it.date == today && it.night != null }
+                delay(if (waiting) minOf(untilMidnight, 15 * 60_000L) else untilMidnight)
+            }
+        }
+    }
 
-    // ── Session history ──────────────────────────────────────────────
-    // Sessions are recorded in the background while the user is elsewhere,
-    // so refresh whenever they come back to the dashboard.
     val history by remember(context) { SessionHistoryStore.history(context) }.collectAsState(emptyList())
-    val week = SessionHistoryStore.weekSummary(history)
     var openSessionId by remember { mutableStateOf<Long?>(null) }
 
     // Room can publish a start, pause or resume while this screen is already visible.
@@ -100,10 +124,29 @@ fun FocusOrbDashboard() {
             if (openSessionId != null) FocusShieldService.start(context)
         }
     }
+    // A pause the watch forgot stops being shown after an hour, also when the app was left open.
+    var checkedAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(lifecycleOwner, latest?.pausedAt) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            checkedAt = System.currentTimeMillis()
+            val pausedAt = latest?.pausedAt ?: return@repeatOnLifecycle
+            delay((pausedAt + PAUSE_SHOWN_FOR_MS + 1 - checkedAt).coerceAtLeast(0))
+            checkedAt = System.currentTimeMillis()
+        }
+    }
+    val live = remember(latest, openSessionId, checkedAt) {
+        liveSession(latest, SessionStateStore.currentSessionId(context), SessionStateStore.expiry(context),
+            System.currentTimeMillis())
+    }
 
-    // ── Blocklist ────────────────────────────────────────────────────
+    val focus = remember { FocusRepository(SyncDatabase.get(context).dao()) }
+    val todayInsights by remember(today) { focus.observe(today, today.plusDays(1)) }.collectAsState(null)
+    val pastInsights by remember(today) { focus.observe(today.minusDays(USUAL_DAYS), today) }.collectAsState(null)
+    val monthInsights by remember(today) {
+        focus.observe(today.withDayOfMonth(1), today.withDayOfMonth(1).plusMonths(1))
+    }.collectAsState(null)
+
     var blocked by remember { mutableStateOf(BlocklistStore.getBlockedPackages(context)) }
-
     fun setBlocked(packageName: String, block: Boolean) {
         if (block) BlocklistStore.addPackage(context, packageName)
         else BlocklistStore.removePackage(context, packageName)
@@ -114,225 +157,42 @@ fun FocusOrbDashboard() {
     val installedApps by produceState<List<InstalledApp>?>(initialValue = null) {
         value = InstalledAppsRepository.load(context)
     }
-    val installedByPackage = remember(installedApps) {
-        installedApps?.associateBy { it.packageName }.orEmpty()
-    }
-
+    val installedByPackage = remember(installedApps) { installedApps?.associateBy { it.packageName }.orEmpty() }
     val labelFor = { pkg: String -> installedByPackage[pkg]?.label ?: InstalledAppsRepository.labelFor(context, pkg) }
 
-    var showHistory by rememberSaveable { mutableStateOf(false) }
-    if (showHistory) {
-        HistoryScreen(
-            entries = history,
-            openSessionId = openSessionId,
-            labelFor = labelFor,
-            onDone = { showHistory = false }
-        )
-        return
-    }
+    var screen by rememberSaveable { mutableStateOf(Screen.TODAY) }
+    BackHandler(screen == Screen.FOCUS || screen == Screen.SETTINGS) { screen = Screen.TODAY }
 
-    var showPicker by rememberSaveable { mutableStateOf(false) }
-    if (showPicker) {
-        AppPickerScreen(
-            apps = installedApps,
-            blocked = blocked,
-            onToggle = ::setBlocked,
-            onDone = { showPicker = false }
-        )
-        return
-    }
-
-    // Blocked apps, labelled from the installed list where we can. An app that
-    // has since been uninstalled stays listed by package so it can be removed.
-    val blockedRows = remember(blocked, installedByPackage) {
-        blocked.map { pkg ->
-            val app = installedByPackage[pkg]
-            BlockedRow(pkg, app?.label ?: pkg, app?.icon)
-        }.sortedBy { it.label.lowercase() }
-    }
-
-    // Common time sinks, offered only if installed and not already blocked.
-    val suggestions = remember(blocked, installedByPackage) {
-        DEFAULT_DISTRACTION_APPS.mapNotNull { installedByPackage[it.packageName.lowercase()] }
-            .filter { it.packageName !in blocked }
-    }
-
-    // ── Layout ───────────────────────────────────────────────────────
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SurfaceBlack),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // ── Header ───────────────────────────────────────────────────
-        item {
-            Column {
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = "Focus Orb",
-                    color = TextPrimary,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Opening a blocked app during a session costs your orb health.",
-                    color = TextSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 22.sp
-                )
-            }
-        }
-
-        // ── Setup checklist ──────────────────────────────────────────
-        item {
-            SetupSection(status = setupStatus, context = context, sessionActive = openSessionId != null)
-        }
-        item { SyncSection() }
-
-        // ── History ──────────────────────────────────────────────────
-        item {
-            HistorySection(
-                entries = history,
-                week = week,
-                openSessionId = openSessionId,
-                labelFor = labelFor,
-                onSeeAll = { showHistory = true }
-            )
-        }
-
-        // ── Blocked apps ─────────────────────────────────────────────
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel("Blocked apps", modifier = Modifier.weight(1f))
-                TextButton(onClick = { showPicker = true }) {
-                    Text(text = "Add apps", color = TextPrimary, fontSize = 14.sp)
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (screen == Screen.TODAY || screen == Screen.FOCUS) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
+                    Tab("Today", R.drawable.ic_today, screen == Screen.TODAY) { screen = Screen.TODAY }
+                    Tab("Focus", R.drawable.ic_focus, screen == Screen.FOCUS) { screen = Screen.FOCUS }
                 }
             }
-        }
-
-        if (blockedRows.isEmpty()) {
-            item {
-                Text(
-                    text = "Nothing blocked yet. Add the apps that pull you away from work.",
-                    color = TextSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-            }
-        } else {
-            item {
-                AppListCard(rowCount = blockedRows.size) { index ->
-                    val row = blockedRows[index]
-                    AppActionRow(
-                        icon = row.icon,
-                        label = row.label,
-                        packageName = row.packageName,
-                        actionLabel = "Remove",
-                        actionColor = TextSecondary,
-                        onAction = { setBlocked(row.packageName, false) }
-                    )
-                }
-            }
-        }
-
-        // ── Suggestions ──────────────────────────────────────────────
-        if (suggestions.isNotEmpty()) {
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SectionLabel("Suggested")
-            }
-            item {
-                AppListCard(rowCount = suggestions.size) { index ->
-                    val app = suggestions[index]
-                    AppActionRow(
-                        icon = app.icon,
-                        label = app.label,
-                        packageName = app.packageName,
-                        actionLabel = "Block",
-                        actionColor = TextPrimary,
-                        onAction = { setBlocked(app.packageName, true) }
-                    )
-                }
-            }
-        }
-
-        // ── Bottom breathing room ────────────────────────────────────
-        item { Spacer(modifier = Modifier.height(40.dp)) }
-    }
-}
-
-private data class BlockedRow(val packageName: String, val label: String, val icon: ImageBitmap?)
-
-@Composable
-internal fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        color = TextSecondary,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Medium,
-        modifier = modifier
-    )
-}
-
-/** A card holding rows separated by hairline dividers. */
-@Composable
-internal fun AppListCard(rowCount: Int, row: @Composable (index: Int) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = CardSurface)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            for (index in 0 until rowCount) {
-                row(index)
-                if (index < rowCount - 1) {
-                    HorizontalDivider(color = DividerColor, thickness = 0.5.dp)
+        },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { padding ->
+        // The old screen leaves before the new one appears, so the two never blur together.
+        AnimatedContent(screen, transitionSpec = { fadeIn(tween(210, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
+            label = "screen") { shown ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when (shown) {
+                    Screen.TODAY -> TodayScreen(today, live, todayInsights, pastInsights?.let { usualMinutes(it.days) },
+                        sleep, setupStatus.isComplete, labelFor) { screen = Screen.SETTINGS }
+                    Screen.FOCUS -> FocusScreen(today, monthInsights, history, openSessionId, labelFor)
+                    Screen.SETTINGS -> SettingsScreen(setupStatus, openSessionId != null, blocked, installedByPackage,
+                        ::setBlocked, onAddApps = { screen = Screen.PICKER }, onBack = { screen = Screen.TODAY })
+                    Screen.PICKER -> AppPickerScreen(installedApps, blocked, ::setBlocked) { screen = Screen.SETTINGS }
                 }
             }
         }
     }
 }
 
-// ── App Row ──────────────────────────────────────────────────────────────
-
 @Composable
-private fun AppActionRow(
-    icon: ImageBitmap?,
-    label: String,
-    packageName: String,
-    actionLabel: String,
-    actionColor: Color,
-    onAction: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppIcon(icon = icon, label = label)
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                color = TextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = packageName,
-                color = TextSecondary,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        TextButton(onClick = onAction) {
-            Text(text = actionLabel, color = actionColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
+private fun RowScope.Tab(label: String, icon: Int, selected: Boolean, onClick: () -> Unit) {
+    NavigationBarItem(selected, onClick, icon = { Icon(painterResource(icon), null) }, label = { Text(label) })
 }

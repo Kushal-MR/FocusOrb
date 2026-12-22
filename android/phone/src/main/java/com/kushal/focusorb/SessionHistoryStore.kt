@@ -27,8 +27,10 @@ object SessionHistoryStore {
         val distractions: Int,
         /** Distraction count per package, for "most distracting app". */
         val perApp: Map<String, Int>,
-        val paused: Boolean
+        /** When the watch paused it, or null while running. */
+        val pausedAt: Long?
     ) {
+        val paused: Boolean get() = pausedAt != null
         val topApp: String? get() = perApp.maxByOrNull { it.value }?.key
     }
 
@@ -40,7 +42,7 @@ object SessionHistoryStore {
         rows.map { row ->
             val apps = JSONObject(row.apps)
             Entry(row.startedAt, row.minutes, row.outcome?.let(Outcome::valueOf), row.hits,
-                apps.keys().asSequence().associateWith { apps.getInt(it) }, row.pause != null)
+                apps.keys().asSequence().associateWith { apps.getInt(it) }, row.pause)
         }
     }
 

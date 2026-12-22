@@ -44,6 +44,8 @@ interface SyncDao {
     @Query("SELECT * FROM focus_session WHERE startedAt=:start") fun session(start: Long): Session?
     @Query("SELECT * FROM focus_session WHERE endedAt IS NULL") fun openSessions(): List<Session>
     @Query("SELECT * FROM focus_session ORDER BY startedAt DESC LIMIT 100") fun history(): Flow<List<Session>>
+    @Query("SELECT * FROM focus_session WHERE startedAt >= :start AND startedAt < :end ORDER BY startedAt")
+    fun sessionsInRange(start: Long, end: Long): Flow<List<Session>>
     @Query("SELECT COUNT(*) FROM outbox_item") fun count(): Int
     @Query("SELECT COUNT(*) FROM outbox_item") fun pending(): Flow<Int>
     @Query("SELECT seq,lane,bytes,samples FROM outbox_item WHERE batchId IS NULL ORDER BY seq LIMIT 1000")

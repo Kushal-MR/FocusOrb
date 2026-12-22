@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Debug logs name the foreground app and the session. Release builds must not write them.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}

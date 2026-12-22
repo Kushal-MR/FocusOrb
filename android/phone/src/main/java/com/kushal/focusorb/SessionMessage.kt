@@ -22,17 +22,37 @@ object SessionMessage {
         }
     }
 
+    /** Far above the watch's longest session (60). Anything more is a damaged message. */
+    private const val MAX_MINUTES = 24 * 60
+    private const val CLOCK_SLACK_MS = 5 * 60_000L
+
+    /** Only an empty payload means "an old watch build". Other data we cannot read must be
+     * ignored: treating it as old would end or start the wrong session. */
+    fun isUnreadable(bytes: ByteArray, decoded: Any?): Boolean = bytes.isNotEmpty() && decoded == null
+
+    /** A start from the future comes from a wrong clock, and the server would refuse its whole
+     * batch. An expired one, or one older than the running session, arrived too late. */
+    fun isCurrent(started: Started, now: Long, runningId: Long?): Boolean =
+        started.sessionId <= now + CLOCK_SLACK_MS && started.expiresAt > now &&
+            (runningId == null || started.sessionId >= runningId)
+
+    /** The watch's expiry, but never later than the planned length allows. A wrong watch
+     * clock must not keep the phone watching the foreground app for hours. */
+    fun safeExpiry(started: Started, now: Long): Long =
+        minOf(started.expiresAt, now + started.plannedMinutes * 60_000L + CLOCK_SLACK_MS)
+
     data class Started(val sessionId: Long, val expiresAt: Long, val plannedMinutes: Int)
     data class Ended(val sessionId: Long, val outcome: Outcome)
 
     fun decodeStarted(bytes: ByteArray): Started? {
         if (bytes.size < 20) return null
         val buffer = ByteBuffer.wrap(bytes)
-        return Started(
+        val started = Started(
             sessionId = buffer.getLong(),
             expiresAt = buffer.getLong(),
             plannedMinutes = buffer.getInt()
         )
+        return started.takeIf { it.sessionId > 0 && it.plannedMinutes in 1..MAX_MINUTES }
     }
 
     fun decodeEnded(bytes: ByteArray): Ended? {

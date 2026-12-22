@@ -66,7 +66,7 @@ object SessionStateStore {
         prefs(context).edit {
             putBoolean(KEY_SESSION_ACTIVE, true)
             putLong(KEY_SESSION_ID, started?.sessionId ?: now)
-            putLong(KEY_EXPIRES_AT, started?.expiresAt ?: (now + FALLBACK_LIFETIME_MS))
+            putLong(KEY_EXPIRES_AT, started?.let { SessionMessage.safeExpiry(it, now) } ?: (now + FALLBACK_LIFETIME_MS))
             putInt(KEY_PLANNED_MINUTES, started?.plannedMinutes ?: 0)
         }
         Log.d(TAG, "Session started: $started")

@@ -8,6 +8,7 @@ import android.util.Base64
 import java.net.URI
 import java.security.KeyStore
 import java.util.UUID
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -59,7 +60,13 @@ class ServerSettings(private val context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         val iv = Base64.decode(prefs.getString("iv", null), Base64.DEFAULT)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        Credentials(server.toString(), String(cipher.doFinal(Base64.decode(data, Base64.DEFAULT)), Charsets.UTF_8), revision)
+        val token = try { cipher.doFinal(Base64.decode(data, Base64.DEFAULT)) } catch (_: AEADBadTagException) {
+            // The key is gone, for example after a phone-cloning tool copied only the settings.
+            // The token can never be read again, so ask for a new one instead of failing silently.
+            prefs.edit().remove("token").remove("iv").remove("revision").commit()
+            return@synchronized null
+        }
+        Credentials(server.toString(), String(token, Charsets.UTF_8), revision)
     }
 
     private companion object { val lock = Any() }

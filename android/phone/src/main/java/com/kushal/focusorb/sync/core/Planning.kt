@@ -34,10 +34,21 @@ enum class Action { ACCEPT, RETRY, PAUSE, PARK }
  * batch would fail the same way, so parking would set the whole queue aside one by one. */
 fun decision(status: Int) = when (status) {
     200 -> Action.ACCEPT
-    401 -> Action.PAUSE
+    // Refused token, or one without the upload right. Only a new token fixes either.
+    401, 403 -> Action.PAUSE
     400, 409, 413, 415 -> Action.PARK
     else -> Action.RETRY
 }
+
+/** Health Connect lists a page's rewritten records before its deletions, whatever really came
+ * first. An upserted record was just read, so it exists and its deletion is the older event. */
+fun realDeletions(upserted: Set<String>, deleted: List<String>): List<String> = deleted.filter { it !in upserted }
+
+/** The latest time at which a newly reported deletion had certainly not happened yet. Health
+ * Connect does not say when a record was deleted, and sending "now" would make the server
+ * ignore a record that was written again before we looked. */
+fun deletedAfter(scanEnd: Instant, lastSuccess: Instant?): Instant =
+    if (lastSuccess != null && lastSuccess > scanEnd) lastSuccess else scanEnd
 
 fun windowEnd(start: Instant, end: Instant): Instant = minOf(start.plus(7, ChronoUnit.DAYS), end)
 fun recoveryStart(lastSuccess: Instant?, oldest: Instant, end: Instant): Instant =

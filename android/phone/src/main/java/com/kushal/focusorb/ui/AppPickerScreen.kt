@@ -41,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -168,13 +167,6 @@ private fun PickerRow(app: InstalledApp, isBlocked: Boolean, onToggle: (Boolean)
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = app.packageName,
-                color = TextSecondary,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
         CheckMark(checked = isBlocked)
     }
@@ -195,8 +187,8 @@ private fun CheckMark(checked: Boolean) {
             val stroke = 2.dp.toPx()
             val w = size.width
             val h = size.height
-            drawLine(Color.Black, Offset(w * 0.24f, h * 0.52f), Offset(w * 0.43f, h * 0.70f), stroke, StrokeCap.Round)
-            drawLine(Color.Black, Offset(w * 0.43f, h * 0.70f), Offset(w * 0.77f, h * 0.32f), stroke, StrokeCap.Round)
+            drawLine(SurfaceBlack, Offset(w * 0.24f, h * 0.52f), Offset(w * 0.43f, h * 0.70f), stroke, StrokeCap.Round)
+            drawLine(SurfaceBlack, Offset(w * 0.43f, h * 0.70f), Offset(w * 0.77f, h * 0.32f), stroke, StrokeCap.Round)
         } else {
             val stroke = 1.5.dp.toPx()
             drawRoundRect(

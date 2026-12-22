@@ -46,8 +46,8 @@ object SessionSignalHandler {
             return
         }
         recordOutcome(context, ended)
+        // The shield sees this on its next poll and stops itself.
         SessionStateStore.endSession(context)
-        FocusShieldService.stop(context)
     }
 
     /**

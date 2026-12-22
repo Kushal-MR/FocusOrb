@@ -107,12 +107,12 @@ class Collector(private val context: Context, private val client: HealthConnectC
                     cursor = begin(name, type, cursor)
                     continue
                 }
-                for (change in page.changes) {
-                    when (change) {
-                        is UpsertionChange -> items += encode(change.record)
-                        is DeletionChange -> items += Wire.delete(name, change.recordId, observed)
-                    }
-                }
+                val upserts = page.changes.filterIsInstance<UpsertionChange>()
+                val deletions = page.changes.filterIsInstance<DeletionChange>().map { it.recordId }
+                upserts.forEach { items += encode(it.record) }
+                val since = deletedAfter(Instant.parse(cursor.end), cursor.lastSuccess?.let(Instant::parse))
+                realDeletions(upserts.map { it.record.metadata.id }.toSet(), deletions)
+                    .forEach { items += Wire.delete(name, it, since) }
                 cursor = cursor.copy(token = page.nextChangesToken,
                     lastSuccess = if (page.hasMore) cursor.lastSuccess else observed.toString())
                 box.checkpoint(cursor, items)

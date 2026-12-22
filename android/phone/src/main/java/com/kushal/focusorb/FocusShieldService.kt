@@ -28,8 +28,9 @@ import kotlinx.coroutines.launch
  * A foreground service that polls [ForegroundAppTracker] once a second and,
  * when a blocked app is in front, signals the watch through
  * [WatchBridgeManager]. It only exists while a session is running: the watch's
- * "/session_started" message starts it, "/session_ended" stops it, and it stops
- * itself if [SessionStateStore] reports the session is over.
+ * "/session_started" message starts it, and it stops itself within a second of
+ * [SessionStateStore] reporting that the session is over. Nothing stops it from
+ * outside: stopping it before startForeground has run makes Android kill the app.
  *
  * Penalty rules, carried over unchanged from the accessibility version:
  *  - Opening a blocked app costs a hit immediately.
@@ -50,14 +51,11 @@ class FocusShieldService : Service() {
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, FocusShieldService::class.java))
         }
-
-        fun stop(context: Context) {
-            context.stopService(Intent(context, FocusShieldService::class.java))
-        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
+    @Volatile private var latestStartId = 0
 
     /** When the last hit was sent, or null while no blocked app is in front. */
     private var lastHitAt: Long? = null
@@ -69,6 +67,7 @@ class FocusShieldService : Service() {
         // a service launched with startForegroundService that fails to call it
         // within a few seconds crashes the app.
         enterForeground()
+        latestStartId = startId
 
         if (!SessionStateStore.isSessionActive(this)) {
             Log.d(TAG, "No active session — shield standing down.")
@@ -104,8 +103,10 @@ class FocusShieldService : Service() {
                 // most likely died mid-session. Close the session out ourselves.
                 SessionSignalHandler.expireIfNeeded(this@FocusShieldService)
                 if (SessionStateStore.isSessionActive(this@FocusShieldService)) continue
-                stopSelf()
-                return
+                // False means a new start arrived meanwhile, so keep going for that session.
+                if (stopSelfResult(latestStartId)) return
+                delay(POLL_INTERVAL_MS)
+                continue
             }
 
             val sessionId = SessionStateStore.currentSessionId(this@FocusShieldService)

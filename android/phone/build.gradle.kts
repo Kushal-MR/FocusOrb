@@ -48,6 +48,7 @@ android {
     buildFeatures {
         compose = true
     }
+    sourceSets.getByName("test").resources.srcDir("../../testdata")
 }
 
 dependencies {

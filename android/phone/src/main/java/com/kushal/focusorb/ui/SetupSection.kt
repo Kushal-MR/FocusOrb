@@ -78,11 +78,11 @@ fun SetupSection(status: SetupStatus, context: Context, sessionActive: Boolean) 
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = CardSurface)
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
-            Text(text = "Finish setup", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = "Finish setup", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Focus Orb only sees which app is open, never what's on your screen.",
@@ -131,7 +131,7 @@ private fun SetupStep(title: String, detail: String, done: Boolean, onGrant: () 
         } else {
             OutlinedButton(
                 onClick = onGrant,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 border = BorderStroke(1.dp, OutlineColor),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
             ) {
@@ -175,7 +175,7 @@ private fun RestrictedSettingsHelp(context: Context) {
 private fun StatusCard(sessionActive: Boolean) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = CardSurface)
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
@@ -183,7 +183,7 @@ private fun StatusCard(sessionActive: Boolean) {
                 text = if (sessionActive) "Session in progress" else "Ready",
                 color = TextPrimary,
                 fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             )
             Text(
                 text = if (sessionActive) "Opening a blocked app will cost your orb health."
