@@ -1,11 +1,19 @@
 #!/bin/bash
-# Usage: sudo focusorb-register-device <name>
-# Creates a token for a phone or browser and prints it once.
+# Usage: sudo focusorb-register-device <name> <upload|read|all>
+# Creates a token and prints it once. Give a phone an "upload" token and a browser a
+# "read" token: then a token that leaks from one of them cannot do the other's job.
+# Using a name again replaces its old token, which stops working at once.
 set -euo pipefail
-[ "$(id -u)" = 0 ] && [ $# = 1 ] || { echo "Usage: sudo focusorb-register-device <name>" >&2; exit 1; }
+usage="Usage: sudo focusorb-register-device <name> <upload|read|all>"
+[ "$(id -u)" = 0 ] && [ $# = 2 ] || { echo "$usage" >&2; exit 1; }
+case "$2" in
+    upload|read|all) ;;
+    *) echo "$usage" >&2; exit 1 ;;
+esac
 set -a
 . /etc/focusorb/focusorb.env
 set +a
 cd /
 runuser -u focusorb -- /usr/bin/java -Xmx160m -Duser.timezone=UTC -Dlogging.level.root=WARN \
-    -Dspring.main.banner-mode=off -jar /opt/focusorb/focusorb.jar "--focusorb.register-device=$1"
+    -Dspring.main.banner-mode=off -jar /opt/focusorb/focusorb.jar \
+    "--focusorb.register-device=$1" "--focusorb.device-scope=$2"

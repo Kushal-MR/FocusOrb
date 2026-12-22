@@ -37,7 +37,8 @@ class HealthRecords {
 
     private List<Change> upsert(Shape shape, int size, List<Object> values, UUID batch, BatchWriter.Counts counts) {
         String columns = "hc_id, " + shape.fields();
-        String mutable = shape.fields() + ", batch_id, updated_at";
+        // An incoming row has no deleted_at, so an accepted update also brings a deleted record back.
+        String mutable = shape.fields() + ", batch_id, updated_at, deleted_at";
         String incoming = "excluded." + mutable.replace(", ", ", excluded.");
         // The outer SELECT reads the table as it stood at statement start. Joining it to
         // RETURNING distinguishes inserts from updates without relying on system columns.
@@ -46,10 +47,15 @@ class HealthRecords {
                 changed AS (
                     INSERT INTO %s AS target (%s, batch_id, first_seen_at, updated_at)
                     SELECT input.*, ?::uuid, now(), now() FROM input
-                    WHERE NOT EXISTS (SELECT 1 FROM hc_tombstone t WHERE t.hc_id = input.hc_id)
+                    WHERE NOT EXISTS (SELECT 1 FROM hc_tombstone t WHERE t.hc_id = input.hc_id
+                                      AND t.observed_at >= input.hc_last_modified)
                     ON CONFLICT (hc_id) DO UPDATE SET (%s) = (%s)
-                    WHERE excluded.hc_last_modified > target.hc_last_modified
-                      AND NOT EXISTS (SELECT 1 FROM hc_tombstone t WHERE t.hc_id = excluded.hc_id)
+                    WHERE (excluded.hc_last_modified > target.hc_last_modified
+                           -- The phone can read a rewritten record before it reaches the deletion that
+                           -- came first. The same version then arrives again and must bring it back.
+                           OR (excluded.hc_last_modified = target.hc_last_modified AND target.deleted_at IS NOT NULL))
+                      AND NOT EXISTS (SELECT 1 FROM hc_tombstone t WHERE t.hc_id = excluded.hc_id
+                                      AND t.observed_at >= excluded.hc_last_modified)
                     RETURNING hc_id
                 )
                 SELECT c.hc_id, old.hc_id IS NOT NULL
@@ -121,17 +127,22 @@ class HealthRecords {
                 )
                 """).param("id", d.hcId()).param("type", d.recordType().name()).query(Boolean.class).single();
         if (mismatch) throw BatchWriter.conflict("items[" + index + "].recordType conflicts with the stored HC type");
-        int inserted = jdbc.update("""
-                INSERT INTO hc_tombstone (hc_id, record_type, observed_at, batch_id) VALUES (?, ?, ?, ?)
-                ON CONFLICT (hc_id) DO NOTHING
+        boolean known = client.sql("SELECT EXISTS (SELECT 1 FROM hc_tombstone WHERE hc_id = ?)")
+                .param(d.hcId()).query(Boolean.class).single();
+        // OnePlus Health's records keep their ID when they are deleted and written again. So a
+        // tombstone blocks versions up to its time, not the ID forever.
+        jdbc.update("""
+                INSERT INTO hc_tombstone AS t (hc_id, record_type, observed_at, batch_id)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (hc_id) DO UPDATE SET observed_at = GREATEST(t.observed_at, excluded.observed_at)
                 """, d.hcId(), d.recordType().name(), utc(d.observedAt()), batch);
         // Keep the parent's batch_id as the provenance of the data. The tombstone
         // independently records which upload reported the deletion.
-        jdbc.update("""
+        int deleted = jdbc.update("""
                 UPDATE %s AS r SET deleted_at = t.observed_at, updated_at = now()
                 FROM hc_tombstone t WHERE t.hc_id = ? AND r.hc_id = t.hc_id AND r.deleted_at IS NULL
                 """.formatted(d.recordType().table), d.hcId());
-        if (inserted == 1) counts.tombstoned++;
+        if (!known || deleted == 1) counts.tombstoned++;
         else counts.retried++;
     }
 }

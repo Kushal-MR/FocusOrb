@@ -11,6 +11,7 @@ const pulseNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 
 
 const tokenForm = document.querySelector("#token-form");
 const tokenInput = document.querySelector("#device-token");
+const rememberInput = document.querySelector("#remember-token");
 const forgetButton = document.querySelector("#forget-token");
 const retryButton = document.querySelector("#retry");
 const statusMessage = document.querySelector("#status");
@@ -27,17 +28,19 @@ let chartWidth = 0;
 
 function storedToken() {
     try {
-        return localStorage.getItem(tokenKey);
+        return sessionStorage.getItem(tokenKey) ?? localStorage.getItem(tokenKey);
     } catch {
         return null;
     }
 }
 
-function rememberToken(value) {
+// Without "remember", the token is gone once this tab closes.
+function rememberToken(value, keep = false) {
     token = value;
     try {
-        if (value) localStorage.setItem(tokenKey, value);
-        else localStorage.removeItem(tokenKey);
+        sessionStorage.removeItem(tokenKey);
+        localStorage.removeItem(tokenKey);
+        if (value) (keep ? localStorage : sessionStorage).setItem(tokenKey, value);
     } catch {
         // The dashboard still works for this page if the browser blocks storage.
     }
@@ -84,6 +87,10 @@ async function loadNights() {
         if (signal.aborted) return;
         if (response.status === 401) {
             promptForToken("The device token was rejected. Enter a valid token to continue.");
+            return;
+        }
+        if (response.status === 403) {
+            promptForToken("This token can only upload. Enter a read token to continue.");
             return;
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -234,7 +241,7 @@ tokenForm.addEventListener("submit", event => {
         showStatus("Enter a device token.");
         return;
     }
-    rememberToken(value);
+    rememberToken(value, rememberInput.checked);
     tokenInput.value = "";
     loadNights();
 });

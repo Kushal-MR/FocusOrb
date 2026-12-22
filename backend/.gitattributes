@@ -1,3 +1,5 @@
 /gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
+# These run on the Linux home server, where a Windows line ending breaks bash and systemd.
+/deploy/* text eol=lf

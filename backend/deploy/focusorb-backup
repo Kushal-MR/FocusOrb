@@ -1,26 +1,43 @@
 #!/bin/bash
 # One backup file per day, newest 14 kept. Installed to /usr/local/bin by install.sh.
+#
+# If /etc/focusorb-backup-recipients holds an age public key, every backup is encrypted
+# to it and saved as .dump.age. Only the matching private key can read those files, and
+# that key never comes to this computer. See README.md, "Encrypt the backups".
 set -euo pipefail
 dir=${FOCUSORB_BACKUP_DIR:-/var/backups/focusorb}
+recipients=${FOCUSORB_BACKUP_RECIPIENTS:-/etc/focusorb-backup-recipients}
 umask 027
 
-last=$(psql -d focusorb -Atc "SELECT COALESCE(floor(extract(epoch FROM max(received_at))), 0)::bigint FROM upload_batch")
-newest=$(find "$dir" -name 'focusorb-*.dump' -printf '%T@\n' | sort -n | tail -1)
-if [ -n "$newest" ] && [ "${newest%.*}" -gt "$last" ]; then
+# Uploads are only ever added, so their number says whether anything is new. Counting before
+# the dump means an upload that finishes during it still counts as new next time.
+uploads=$(psql -d focusorb -Atc "SELECT count(*) FROM upload_batch")
+if [ ! -f "$recipients" ] && [ -n "$(find "$dir" -name 'focusorb-*.dump.age' -print -quit)" ]; then
+    echo "Backups here are encrypted, but $recipients is missing. Not writing a readable one." >&2
+    exit 1
+fi
+read -r saved newest 2> /dev/null < "$dir/.last-backup" || true
+# After encryption is switched on, make an encrypted copy right away.
+[ ! -f "$recipients" ] || [[ "${newest:-}" == *.age ]] || saved=
+if [ "${saved:-}" = "$uploads" ] && [ -n "${newest:-}" ] && [ -f "$dir/$newest" ]; then
     echo "Nothing new since the last backup."
     exit 0
 fi
 
-# The file's time must be from before the dump began. An upload that arrives during
-# the dump is not in it, and must still count as new next time.
-started=$(date +%s)
 file="$dir/focusorb-$(date +%F).dump"
-trap 'rm -f "$file.part"' EXIT
-pg_dump -Fc -d focusorb -f "$file.part"
+work=$(mktemp -d)
+trap 'rm -rf "$work"; rm -f "$file.part" "$file.age.part"' EXIT
+# When encrypting, the readable copy stays in a private folder, never in the shared one.
+if [ -f "$recipients" ]; then plain="$work/plain.dump"; else plain="$file.part"; fi
+pg_dump -Fc -d focusorb -f "$plain"
 # A backup that cannot be read is worse than none, so check before replacing a good one.
-pg_restore --list "$file.part" > /dev/null
-touch -d "@$started" "$file.part"
+pg_restore --list "$plain" > /dev/null
+if [ -f "$recipients" ]; then
+    age --encrypt --recipients-file "$recipients" --output "$file.age.part" "$plain"
+    file="$file.age"
+fi
 mv "$file.part" "$file"
+echo "$uploads $(basename "$file")" > "$dir/.last-backup"
 echo "Saved $file ($(du -h "$file" | cut -f1))."
 
-find "$dir" -name 'focusorb-*.dump' | sort -r | tail -n +15 | xargs -r rm --
+find "$dir" -name 'focusorb-*.dump*' ! -name '*.part' | sort -r | tail -n +15 | xargs -r rm --

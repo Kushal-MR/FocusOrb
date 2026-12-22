@@ -14,6 +14,9 @@ import java.util.TreeMap;
 final class NightRule {
     static final Duration SPLIT_GAP = Duration.ofMinutes(90);
     private static final Duration MIN_NIGHT = Duration.ofHours(3);
+    // Nobody sleeps this long. One broken session spanning months would otherwise swallow
+    // every real night inside it. The archive keeps it; only the calculation skips it.
+    static final Duration MAX_SESSION = Duration.ofHours(24);
 
     record Session(String id, Instant start, Instant end, Integer startOffset, Integer endOffset) {
         int startOffsetS() {
@@ -52,7 +55,9 @@ final class NightRule {
     record Day(Block night, List<Block> naps) {}
 
     static List<Block> blocks(List<Session> sessions) {
-        var sorted = sessions.stream().sorted(Comparator.comparing(Session::start)
+        var sorted = sessions.stream()
+                .filter(s -> Duration.between(s.start(), s.end()).compareTo(MAX_SESSION) <= 0)
+                .sorted(Comparator.comparing(Session::start)
                 .thenComparing(Session::end, Comparator.reverseOrder())
                 .thenComparing(Session::id)).toList();
         var blocks = new ArrayList<Block>();

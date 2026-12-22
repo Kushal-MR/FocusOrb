@@ -39,7 +39,7 @@ class NightsApiTest {
     @BeforeEach
     void reset() {
         jdbc.sql("TRUNCATE TABLE device CASCADE").update();
-        token = devices.register("test phone");
+        token = devices.register("test phone", DeviceCredentials.Scope.ALL);
     }
 
     @Test
@@ -84,15 +84,38 @@ class NightsApiTest {
     @Test
     void keepsTheWholeBlockEvenWhenASplitFallsOutsideTheInitialMargin() throws Exception {
         ingest(sleep("before-margin", "06T20:00", "06T23:30"),
-                sleep("crosses-range", "07T00:15", "09T06:00"), pulse("early-pulse", "06T22:00", 64));
+                sleep("day-one", "07T00:15", "08T00:00"),
+                sleep("day-two", "08T00:30", "09T00:00"), sleep("day-three", "09T00:30", "09T06:00"), pulse("early-pulse", "06T22:00", 64));
 
         mvc.perform(get("/api/v1/nights").param("days", "1").param("to", "2026-12-09")
                         .header(HttpHeaders.AUTHORIZATION, bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].night.start").value("2026-12-06T20:00:00Z"))
-                .andExpect(jsonPath("$[0].night.sessionCount").value(2))
+                .andExpect(jsonPath("$[0].night.sessionCount").value(4))
                 .andExpect(jsonPath("$[0].night.hr.min").value(64));
+    }
+
+    @Test
+    void readingsAtTheSameInstantCountOnceAsTheirAverage() throws Exception {
+        // The phone does the same, so both show one number for one night.
+        ingest(sleep("night", "08T18:00", "09T00:30"), pulse("one", "08T20:00", 60),
+                pulse("same-time", "08T20:00", 71), pulse("later", "08T20:02", 90));
+        mvc.perform(get("/api/v1/nights").param("days", "1").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(jsonPath("$[0].night.hr.min").value(65.5))
+                .andExpect(jsonPath("$[0].night.hr.avg").value(77.75))
+                .andExpect(jsonPath("$[0].night.hr.samples").value(2));
+    }
+
+    @Test
+    void aBrokenDaysLongSessionDoesNotHideRealNights() throws Exception {
+        ingest(sleep("broken", "01T00:00", "20T00:00"));
+        mvc.perform(get("/api/v1/nights").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+        ingest(sleep("real", "08T18:00", "09T00:30"));
+        mvc.perform(get("/api/v1/nights").param("days", "1").header(HttpHeaders.AUTHORIZATION, bearer()))
+                .andExpect(jsonPath("$[0].date").value("2026-12-09"))
+                .andExpect(jsonPath("$[0].night.sessionCount").value(1));
     }
 
     @Test

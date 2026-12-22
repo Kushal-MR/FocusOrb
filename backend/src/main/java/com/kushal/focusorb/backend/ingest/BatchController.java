@@ -4,13 +4,17 @@ import com.kushal.focusorb.backend.device.DeviceCredentials;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Validator;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
@@ -28,7 +32,13 @@ class BatchController {
     private final int maxBodyBytes;
     private final Validator validator;
     private final BatchWriter writer;
-    private final JsonMapper json = JsonMapper.builder()
+    // One upload at work, two waiting. More would take the threads that serve reads and health.
+    private final Semaphore uploads = new Semaphore(3);
+    // A full 2 MiB batch of heart-rate samples has about 270,000 tokens. Two bytes of JSON like
+    // [] can cost 100 bytes of memory, so without this limit one request could fill the heap.
+    private static final int MAX_TOKENS = 400_000;
+    private final JsonMapper json = JsonMapper.builder(JsonFactory.builder()
+                    .streamReadConstraints(StreamReadConstraints.builder().maxTokenCount(MAX_TOKENS).build()).build())
             .addModule(new SimpleModule().addDeserializer(Instant.class, new UtcInstantReader()))
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
             .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
@@ -52,10 +62,29 @@ class BatchController {
     BatchWriter.Result ingest(@RequestAttribute(DeviceAuthentication.DEVICE_ID) long deviceId,
                               HttpServletRequest request) throws IOException {
         if (request.getContentLengthLong() > maxBodyBytes) throw tooLarge();
+        if (!uploads.tryAcquire()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Other uploads are still being saved");
+        }
+        try {
+            return readAndApply(deviceId, request);
+        } finally {
+            uploads.release();
+        }
+    }
+
+    private BatchWriter.Result readAndApply(long deviceId, HttpServletRequest request) throws IOException {
         var stream = request.getInputStream();
         byte[] body = stream.readNBytes(maxBodyBytes);
         if (body.length == maxBodyBytes && stream.read() != -1) throw tooLarge();
-        // Parsing and re-serializing would erase differences in whitespace and field order.
+        // One batch at a time: the database lock serializes writes anyway, and parsed JSON can
+        // take many times the size of its body. Several at once could fill the small heap.
+        // The body is read before this, so a slow connection cannot hold up the others.
+        synchronized (this) {
+            return parseAndApply(deviceId, body);
+        }
+    }
+
+    private BatchWriter.Result parseAndApply(long deviceId, byte[] body) {
         Batch batch;
         try {
             batch = json.readValue(body, Batch.class);
@@ -79,13 +108,28 @@ class BatchController {
             var error = errors.iterator().next();
             throw badRequest(error.getPropertyPath() + " " + error.getMessage());
         }
+        // Hash the exact bytes: re-serializing would erase differences in whitespace and field order.
         return writer.apply(deviceId, DeviceCredentials.sha256(body), batch);
     }
 
     private static void checkSampleCounts(Batch batch) {
         if (batch.items() == null) return;
+        // Checked before validation, which would build an error for every single item.
+        if (batch.items().size() > 1000) throw badRequest("items size must be between 1 and 1000");
         int total = 0;
+        int invalidCounts = 0;
         for (int i = 0; i < batch.items().size(); i++) {
+            // Validation gets slower and slower with every error it collects, and a few thousand
+            // here would block all uploads for minutes. A real session has a handful of apps.
+            if (batch.items().get(i) instanceof Batch.Focus focus) {
+                if (focus.distractionsPerApp().size() > 500) {
+                    throw badRequest("items[" + i + "].distractionsPerApp exceeds 500 apps");
+                }
+                for (var entry : focus.distractionsPerApp().entrySet()) {
+                    if (entry.getValue() == null || entry.getValue() < 0 || entry.getKey().indexOf('\0') >= 0) invalidCounts++;
+                }
+                if (invalidCounts > 100) throw badRequest("Too many invalid distractionsPerApp values");
+            }
             if (batch.items().get(i) instanceof Batch.HeartRate hr && hr.samples() != null) {
                 int size = hr.samples().size();
                 if (size > 10_000) throw badRequest("items[" + i + "].samples exceeds 10000 samples");
@@ -104,6 +148,11 @@ class BatchController {
     }
 
     private static class UtcInstantReader extends ValueDeserializer<Instant> {
+        // Every time in a batch describes something that already happened. A time further
+        // ahead than this comes from a wrong clock or a forged request. Stored as a record's
+        // hcLastModified, it would make every later, correct version look older and be ignored.
+        private static final Duration CLOCK_SLACK = Duration.ofDays(1);
+
         @Override
         public Instant deserialize(JsonParser p, DeserializationContext context) {
             if (p.hasToken(JsonToken.VALUE_STRING)) {
@@ -113,7 +162,8 @@ class BatchController {
                     // V1 stores microseconds. Rounding a version or a sample key silently
                     // could turn two different observations into one.
                     if (time.getOffset().getTotalSeconds() == 0 && time.getNano() % 1000 == 0
-                            && time.getYear() >= 1 && time.getYear() <= 9999) {
+                            && time.getYear() >= 1 && time.getYear() <= 9999
+                            && !time.toInstant().isAfter(Instant.now().plus(CLOCK_SLACK))) {
                         return time.toInstant();
                     }
                 } catch (DateTimeParseException ignored) {
@@ -121,7 +171,7 @@ class BatchController {
                 }
             }
             throw context.weirdStringException(p.getValueAsString(), Instant.class,
-                    "Expected an ISO-8601 UTC timestamp with microsecond precision");
+                    "Expected an ISO-8601 UTC timestamp with microsecond precision, at most a day ahead");
         }
     }
 }

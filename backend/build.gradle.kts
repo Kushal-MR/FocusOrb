@@ -1,6 +1,6 @@
 plugins {
 	java
-	id("org.springframework.boot") version "4.2.0"
+	id("org.springframework.boot") version "4.2.1"
 	id("io.spring.dependency-management") version "1.1.7"
 }
 
@@ -16,6 +16,11 @@ java {
 repositories {
 	mavenCentral()
 }
+
+// Security patches newer than the ones Spring Boot 4.2.1 picks. Delete these two lines
+// once a Spring Boot release manages these versions (or newer) itself.
+extra["jackson-bom.version"] = "3.1.10"
+extra["logback.version"] = "1.6.10"
 
 dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -52,6 +57,10 @@ tasks.processResources {
 tasks.withType<Test> {
 	useJUnitPlatform()
 	jvmArgs(utc)
+}
+
+sourceSets.test {
+	resources.srcDir("../testdata")
 }
 
 tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {

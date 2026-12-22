@@ -91,10 +91,13 @@ Why a separate table (Codex risk 1): a delete can arrive *before* the record its
 ```sql
 INSERT INTO hc_sleep_session (...) VALUES (...)
 ON CONFLICT (hc_id) DO UPDATE SET ...
-WHERE excluded.hc_last_modified > hc_sleep_session.hc_last_modified
-  AND NOT EXISTS (SELECT 1 FROM hc_tombstone t WHERE t.hc_id = excluded.hc_id);
+WHERE (excluded.hc_last_modified > hc_sleep_session.hc_last_modified
+       OR (excluded.hc_last_modified = hc_sleep_session.hc_last_modified
+           AND hc_sleep_session.deleted_at IS NOT NULL))
+  AND NOT EXISTS (SELECT 1 FROM hc_tombstone t WHERE t.hc_id = excluded.hc_id
+                  AND t.observed_at >= excluded.hc_last_modified);
 ```
-plus the same `NOT EXISTS` guard on the fresh-insert path (done in the repository as `INSERT ... SELECT ... WHERE NOT EXISTS`). Only an explicit `DeletionChange` creates a tombstone. In the batch transaction, insert it with `ON CONFLICT DO NOTHING` and set `deleted_at` on the record if present. Health Connect never reuses an ID after deleting it, so a tombstone is permanent. The phone keeps one changes token per record type so it knows the type for every delete.
+plus the same `NOT EXISTS` guard on the fresh-insert path (done in the repository as `INSERT ... SELECT ... WHERE NOT EXISTS`). Only an explicit `DeletionChange` creates a tombstone. In the batch transaction, insert it or move its time forward, and set `deleted_at` on the record if present. **Corrected 2026-12-22:** Health Connect does reuse an ID when an app writes with its own record ID, and every OnePlus Health record in the archive is of that kind (a version 3 UUID). So a tombstone blocks versions up to `observed_at`, and a newer version brings the record back, even when that version is the one already stored. The phone keeps one changes token per record type so it knows the type for every delete.
 
 ### `sync_gap` — changes-token expiry
 | column | type | notes |

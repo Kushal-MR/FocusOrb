@@ -60,6 +60,38 @@ class BatchRequestLimitsTest {
     }
 
     @Test
+    void tinyJsonPiecesCannotFillTheMemory() throws Exception {
+        // About 1 MB of text that would become hundreds of megabytes of objects.
+        String stages = "{}" + ",{}".repeat(350_000);
+        reject(2_097_152, "{\"batchId\":\"7dc47440-252e-4c4b-a1b9-54d677540fcb\",\"items\":[{\"type\":"
+                + "\"hc_sleep_upsert\",\"stages\":[" + stages + "]}]}", true, 400);
+    }
+
+    @Test
+    void manyInvalidAppCountsAreRefusedQuickly() throws Exception {
+        String focus = """
+                {"type":"focus_session","sessionId":"7dc47440-252e-4c4b-a1b9-54d677540fcb",
+                 "startedAt":"2026-12-01T00:00:00Z","endedAt":"2026-12-01T00:25:00Z","zoneOffsetS":0,
+                 "plannedMinutes":25,"outcome":"completed","startedBy":"watch","distractionsPerApp":{%s}}
+                """;
+        for (int[] shape : new int[][]{{3000, 1}, {400, 50}}) { // one huge item, then many medium ones
+            var apps = new StringBuilder("\"a\":-1");
+            for (int i = 0; i < shape[0]; i++) apps.append(",\"a").append(i).append("\":-1");
+            String items = String.join(",", java.util.Collections.nCopies(shape[1], focus.formatted(apps)));
+            org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5), () ->
+                    assertThat(reject(2_097_152, "{\"batchId\":\"7dc47440-252e-4c4b-a1b9-54d677540fcb\",\"items\":[" + items + "]}",
+                            true, 400)).contains("distractionsPerApp"));
+        }
+    }
+
+    @Test
+    void tooManyItemsAreRefusedBeforeEachOneIsChecked() throws Exception {
+        String items = "null" + ",null".repeat(1000);
+        assertThat(reject(2_097_152, "{\"batchId\":\"7dc47440-252e-4c4b-a1b9-54d677540fcb\",\"items\":[" + items + "]}", true, 400))
+                .contains("items size must be between 1 and 1000");
+    }
+
+    @Test
     void nulInJsonKeysAndValuesIdentifiesTheItemAndField() throws Exception {
         String sleep = """
                 {"type":"hc_sleep_upsert","hcId":"sleep","startTime":"2026-12-01T00:00:00Z",

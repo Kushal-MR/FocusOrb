@@ -1,0 +1,555 @@
+[
+  {
+    "name": "Empty history",
+    "sessions": [],
+    "days": []
+  },
+  {
+    "name": "Split night with a 38-minute wake break",
+    "sessions": [
+      {"id": "second", "start": "2026-12-09T01:38:00Z", "end": "2026-12-09T06:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "first", "start": "2026-12-08T22:00:00Z", "end": "2026-12-09T01:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T22:00:00Z",
+          "end": "2026-12-09T06:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 442,
+          "inBedMinutes": 480,
+          "sessionCount": 2,
+          "intervals": [
+            {"start": "2026-12-08T22:00:00Z", "end": "2026-12-09T01:00:00Z"},
+            {"start": "2026-12-09T01:38:00Z", "end": "2026-12-09T06:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Gap just under 90 minutes merges",
+    "sessions": [
+      {"id": "first", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T05:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "under", "start": "2026-12-09T06:29:59.999999Z", "end": "2026-12-09T07:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-09T01:00:00Z",
+          "end": "2026-12-09T07:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 270,
+          "inBedMinutes": 360,
+          "sessionCount": 2,
+          "intervals": [
+            {"start": "2026-12-09T01:00:00Z", "end": "2026-12-09T05:00:00Z"},
+            {"start": "2026-12-09T06:29:59.999999Z", "end": "2026-12-09T07:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Gap of exactly 90 minutes splits",
+    "sessions": [
+      {"id": "first", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T05:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "exact", "start": "2026-12-09T06:30:00Z", "end": "2026-12-09T07:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-09T01:00:00Z",
+          "end": "2026-12-09T05:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 240,
+          "inBedMinutes": 240,
+          "sessionCount": 1,
+          "intervals": [
+            {"start": "2026-12-09T01:00:00Z", "end": "2026-12-09T05:00:00Z"}
+          ]
+        },
+        "naps": [
+          {
+            "start": "2026-12-09T06:30:00Z",
+            "end": "2026-12-09T07:00:00Z",
+            "startOffsetSeconds": 0,
+            "endOffsetSeconds": 0,
+            "asleepMinutes": 30,
+            "inBedMinutes": 30,
+            "sessionCount": 1,
+            "intervals": [
+              {"start": "2026-12-09T06:30:00Z", "end": "2026-12-09T07:00:00Z"}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Wake date with an afternoon nap",
+    "sessions": [
+      {"id": "nap", "start": "2026-12-09T14:00:00Z", "end": "2026-12-09T14:30:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "overnight", "start": "2026-12-08T23:00:00Z", "end": "2026-12-09T06:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T23:00:00Z",
+          "end": "2026-12-09T06:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 420,
+          "inBedMinutes": 420,
+          "sessionCount": 1,
+          "intervals": [
+            {"start": "2026-12-08T23:00:00Z", "end": "2026-12-09T06:00:00Z"}
+          ]
+        },
+        "naps": [
+          {
+            "start": "2026-12-09T14:00:00Z",
+            "end": "2026-12-09T14:30:00Z",
+            "startOffsetSeconds": 0,
+            "endOffsetSeconds": 0,
+            "asleepMinutes": 30,
+            "inBedMinutes": 30,
+            "sessionCount": 1,
+            "intervals": [
+              {"start": "2026-12-09T14:00:00Z", "end": "2026-12-09T14:30:00Z"}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Last session supplies wake offset",
+    "sessions": [
+      {"id": "first", "start": "2026-12-08T15:00:00Z", "end": "2026-12-08T18:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "last", "start": "2026-12-08T18:38:00Z", "end": "2026-12-08T20:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 19800}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T15:00:00Z",
+          "end": "2026-12-08T20:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 19800,
+          "asleepMinutes": 262,
+          "inBedMinutes": 300,
+          "sessionCount": 2,
+          "intervals": [
+            {"start": "2026-12-08T15:00:00Z", "end": "2026-12-08T18:00:00Z"},
+            {"start": "2026-12-08T18:38:00Z", "end": "2026-12-08T20:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Missing end offset falls back to start",
+    "sessions": [
+      {"id": "start", "start": "2026-12-08T16:00:00Z", "end": "2026-12-08T20:00:00Z", "startOffsetSeconds": 19800, "endOffsetSeconds": null}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T16:00:00Z",
+          "end": "2026-12-08T20:00:00Z",
+          "startOffsetSeconds": 19800,
+          "endOffsetSeconds": 19800,
+          "asleepMinutes": 240,
+          "inBedMinutes": 240,
+          "sessionCount": 1,
+          "intervals": [
+            {"start": "2026-12-08T16:00:00Z", "end": "2026-12-08T20:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Missing start offset falls back to end",
+    "sessions": [
+      {"id": "end", "start": "2026-12-08T16:00:00Z", "end": "2026-12-08T20:00:00Z", "startOffsetSeconds": null, "endOffsetSeconds": 19800}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T16:00:00Z",
+          "end": "2026-12-08T20:00:00Z",
+          "startOffsetSeconds": 19800,
+          "endOffsetSeconds": 19800,
+          "asleepMinutes": 240,
+          "inBedMinutes": 240,
+          "sessionCount": 1,
+          "intervals": [
+            {"start": "2026-12-08T16:00:00Z", "end": "2026-12-08T20:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Both missing offsets fall back to UTC",
+    "sessions": [
+      {"id": "utc", "start": "2026-12-08T16:00:00Z", "end": "2026-12-08T20:00:00Z", "startOffsetSeconds": null, "endOffsetSeconds": null}
+    ],
+    "days": [
+      {
+        "date": "2026-12-08",
+        "night": {
+          "start": "2026-12-08T16:00:00Z",
+          "end": "2026-12-08T20:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 240,
+          "inBedMinutes": 240,
+          "sessionCount": 1,
+          "intervals": [
+            {"start": "2026-12-08T16:00:00Z", "end": "2026-12-08T20:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Overlapping and nested sessions use their union",
+    "sessions": [
+      {"id": "overlap", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T03:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "nested", "start": "2026-12-08T22:30:00Z", "end": "2026-12-08T23:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "first", "start": "2026-12-08T22:00:00Z", "end": "2026-12-09T02:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T22:00:00Z",
+          "end": "2026-12-09T03:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 300,
+          "inBedMinutes": 300,
+          "sessionCount": 3,
+          "intervals": [
+            {"start": "2026-12-08T22:00:00Z", "end": "2026-12-09T03:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Longest in-bed span wins over more asleep time",
+    "sessions": [
+      {"id": "early", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T04:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "later-first", "start": "2026-12-09T11:00:00Z", "end": "2026-12-09T12:15:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "later-last", "start": "2026-12-09T13:30:00Z", "end": "2026-12-09T14:45:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-09T11:00:00Z",
+          "end": "2026-12-09T14:45:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 150,
+          "inBedMinutes": 225,
+          "sessionCount": 2,
+          "intervals": [
+            {"start": "2026-12-09T11:00:00Z", "end": "2026-12-09T12:15:00Z"},
+            {"start": "2026-12-09T13:30:00Z", "end": "2026-12-09T14:45:00Z"}
+          ]
+        },
+        "naps": [
+          {
+            "start": "2026-12-09T01:00:00Z",
+            "end": "2026-12-09T04:00:00Z",
+            "startOffsetSeconds": 0,
+            "endOffsetSeconds": 0,
+            "asleepMinutes": 180,
+            "inBedMinutes": 180,
+            "sessionCount": 1,
+            "intervals": [
+              {"start": "2026-12-09T01:00:00Z", "end": "2026-12-09T04:00:00Z"}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Exactly three hours qualifies and earlier block wins a tie",
+    "sessions": [
+      {"id": "second", "start": "2026-12-09T10:00:00Z", "end": "2026-12-09T13:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "first", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T04:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-09T01:00:00Z",
+          "end": "2026-12-09T04:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 180,
+          "inBedMinutes": 180,
+          "sessionCount": 1,
+          "intervals": [
+            {"start": "2026-12-09T01:00:00Z", "end": "2026-12-09T04:00:00Z"}
+          ]
+        },
+        "naps": [
+          {
+            "start": "2026-12-09T10:00:00Z",
+            "end": "2026-12-09T13:00:00Z",
+            "startOffsetSeconds": 0,
+            "endOffsetSeconds": 0,
+            "asleepMinutes": 180,
+            "inBedMinutes": 180,
+            "sessionCount": 1,
+            "intervals": [
+              {"start": "2026-12-09T10:00:00Z", "end": "2026-12-09T13:00:00Z"}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Short blocks remain naps",
+    "sessions": [
+      {"id": "first", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T03:59:59Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "second", "start": "2026-12-09T13:00:00Z", "end": "2026-12-09T14:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": null,
+        "naps": [
+          {
+            "start": "2026-12-09T01:00:00Z",
+            "end": "2026-12-09T03:59:59Z",
+            "startOffsetSeconds": 0,
+            "endOffsetSeconds": 0,
+            "asleepMinutes": 179,
+            "inBedMinutes": 179,
+            "sessionCount": 1,
+            "intervals": [
+              {"start": "2026-12-09T01:00:00Z", "end": "2026-12-09T03:59:59Z"}
+            ]
+          },
+          {
+            "start": "2026-12-09T13:00:00Z",
+            "end": "2026-12-09T14:00:00Z",
+            "startOffsetSeconds": 0,
+            "endOffsetSeconds": 0,
+            "asleepMinutes": 60,
+            "inBedMinutes": 60,
+            "sessionCount": 1,
+            "intervals": [
+              {"start": "2026-12-09T13:00:00Z", "end": "2026-12-09T14:00:00Z"}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "UTC+05:30 local midnight, split night, and a nap",
+    "sessions": [
+      {"id": "nap", "start": "2026-12-09T08:45:00Z", "end": "2026-12-09T09:10:00Z", "startOffsetSeconds": 19800, "endOffsetSeconds": 19800},
+      {"id": "second", "start": "2026-12-08T22:48:00Z", "end": "2026-12-09T02:11:00Z", "startOffsetSeconds": 19800, "endOffsetSeconds": 19800},
+      {"id": "first", "start": "2026-12-08T18:57:00Z", "end": "2026-12-08T22:10:00Z", "startOffsetSeconds": 19800, "endOffsetSeconds": 19800},
+      {"id": "previous-nap", "start": "2026-12-08T08:00:00Z", "end": "2026-12-08T08:15:00Z", "startOffsetSeconds": 19800, "endOffsetSeconds": 19800}
+    ],
+    "days": [
+      {
+        "date": "2026-12-08",
+        "night": null,
+        "naps": [
+          {
+            "start": "2026-12-08T08:00:00Z",
+            "end": "2026-12-08T08:15:00Z",
+            "startOffsetSeconds": 19800,
+            "endOffsetSeconds": 19800,
+            "asleepMinutes": 15,
+            "inBedMinutes": 15,
+            "sessionCount": 1,
+            "intervals": [
+              {"start": "2026-12-08T08:00:00Z", "end": "2026-12-08T08:15:00Z"}
+            ]
+          }
+        ]
+      },
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T18:57:00Z",
+          "end": "2026-12-09T02:11:00Z",
+          "startOffsetSeconds": 19800,
+          "endOffsetSeconds": 19800,
+          "asleepMinutes": 396,
+          "inBedMinutes": 434,
+          "sessionCount": 2,
+          "intervals": [
+            {"start": "2026-12-08T18:57:00Z", "end": "2026-12-08T22:10:00Z"},
+            {"start": "2026-12-08T22:48:00Z", "end": "2026-12-09T02:11:00Z"}
+          ]
+        },
+        "naps": [
+          {
+            "start": "2026-12-09T08:45:00Z",
+            "end": "2026-12-09T09:10:00Z",
+            "startOffsetSeconds": 19800,
+            "endOffsetSeconds": 19800,
+            "asleepMinutes": 25,
+            "inBedMinutes": 25,
+            "sessionCount": 1,
+            "intervals": [
+              {"start": "2026-12-09T08:45:00Z", "end": "2026-12-09T09:10:00Z"}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Identical starts sort by longest end then ID and touching intervals merge",
+    "sessions": [
+      {"id": "a", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T02:00:00Z", "startOffsetSeconds": 3600, "endOffsetSeconds": 3600},
+      {"id": "z", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T04:00:00Z", "startOffsetSeconds": 7200, "endOffsetSeconds": 7200},
+      {"id": "b", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T04:00:00Z", "startOffsetSeconds": 10800, "endOffsetSeconds": 10800},
+      {"id": "touch", "start": "2026-12-09T04:00:00Z", "end": "2026-12-09T05:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 3600}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-09T01:00:00Z",
+          "end": "2026-12-09T05:00:00Z",
+          "startOffsetSeconds": 10800,
+          "endOffsetSeconds": 3600,
+          "asleepMinutes": 240,
+          "inBedMinutes": 240,
+          "sessionCount": 4,
+          "intervals": [
+            {"start": "2026-12-09T01:00:00Z", "end": "2026-12-09T05:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Partial minutes are rounded only after summing",
+    "sessions": [
+      {"id": "first", "start": "2026-12-09T01:00:00Z", "end": "2026-12-09T03:00:40Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "second", "start": "2026-12-09T04:00:00Z", "end": "2026-12-09T05:00:40Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-09T01:00:00Z",
+          "end": "2026-12-09T05:00:40Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 181,
+          "inBedMinutes": 240,
+          "sessionCount": 2,
+          "intervals": [
+            {"start": "2026-12-09T01:00:00Z", "end": "2026-12-09T03:00:40Z"},
+            {"start": "2026-12-09T04:00:00Z", "end": "2026-12-09T05:00:40Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "A session longer than 24 hours is ignored",
+    "sessions": [
+      {"id": "broken", "start": "2026-11-20T00:00:00Z", "end": "2026-12-20T00:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "one", "start": "2026-12-07T22:00:00Z", "end": "2026-12-08T06:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0},
+      {"id": "two", "start": "2026-12-08T22:00:00Z", "end": "2026-12-09T05:00:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-08",
+        "night": {
+          "start": "2026-12-07T22:00:00Z",
+          "end": "2026-12-08T06:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 480,
+          "inBedMinutes": 480,
+          "sessionCount": 1,
+          "intervals": [
+            {"start": "2026-12-07T22:00:00Z", "end": "2026-12-08T06:00:00Z"}
+          ]
+        },
+        "naps": []
+      },
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T22:00:00Z",
+          "end": "2026-12-09T05:00:00Z",
+          "startOffsetSeconds": 0,
+          "endOffsetSeconds": 0,
+          "asleepMinutes": 420,
+          "inBedMinutes": 420,
+          "sessionCount": 1,
+          "intervals": [
+            {"start": "2026-12-08T22:00:00Z", "end": "2026-12-09T05:00:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  },
+  {
+    "name": "Sessions ending together use the offset of the earlier one",
+    "sessions": [
+      {"id": "first", "start": "2026-12-08T16:30:00Z", "end": "2026-12-08T23:30:00Z", "startOffsetSeconds": 19800, "endOffsetSeconds": 19800},
+      {"id": "second", "start": "2026-12-08T17:30:00Z", "end": "2026-12-08T23:30:00Z", "startOffsetSeconds": 0, "endOffsetSeconds": 0}
+    ],
+    "days": [
+      {
+        "date": "2026-12-09",
+        "night": {
+          "start": "2026-12-08T16:30:00Z",
+          "end": "2026-12-08T23:30:00Z",
+          "startOffsetSeconds": 19800,
+          "endOffsetSeconds": 19800,
+          "asleepMinutes": 420,
+          "inBedMinutes": 420,
+          "sessionCount": 2,
+          "intervals": [
+            {"start": "2026-12-08T16:30:00Z", "end": "2026-12-08T23:30:00Z"}
+          ]
+        },
+        "naps": []
+      }
+    ]
+  }
+]

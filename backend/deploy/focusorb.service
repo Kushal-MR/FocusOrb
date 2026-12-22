@@ -14,7 +14,8 @@ Group=focusorb
 EnvironmentFile=/etc/focusorb/focusorb.env
 # The server used about 40 MB of heap on the development laptop, so 160 MB is generous.
 # SerialGC is the collector with the smallest footprint, which suits a small heap.
-ExecStart=/usr/bin/java -Xmx160m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Duser.timezone=UTC -jar /opt/focusorb/focusorb.jar
+ExecStart=/usr/bin/java -Xmx160m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError -Duser.timezone=UTC -jar /opt/focusorb/focusorb.jar
+# After running out of memory a JVM can limp on half broken. Exiting lets systemd restart it.
 # A JVM stopped by systemd's normal signal exits with 143.
 SuccessExitStatus=143
 Restart=on-failure
@@ -36,9 +37,21 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# Other programs' processes, including Jellyfin's, are invisible to it.
+ProtectProc=invisible
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
 CapabilityBoundingSet=
+UMask=0077
+# Not MemoryDenyWriteExecute: Java compiles code while it runs, which that would forbid.
 
 [Install]
 WantedBy=multi-user.target

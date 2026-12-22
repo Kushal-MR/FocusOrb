@@ -1,0 +1,18 @@
+#!/bin/bash
+# Usage: sudo focusorb-revoke-device <name>
+# Stops every working token with this name, immediately. Use it when a phone or browser
+# is lost or a token may have leaked. To only replace a token, register the same name again.
+set -euo pipefail
+[ "$(id -u)" = 0 ] && [ $# = 1 ] || { echo "Usage: sudo focusorb-revoke-device <name>" >&2; exit 1; }
+cd /
+# psql inserts :'name' as a quoted SQL literal, so any name is safe. Variables only work
+# in SQL read from a file or stdin, not with -c.
+# As focusorb, not the database administrator: this touches FocusOrb's own tables.
+runuser -u focusorb -- psql -d focusorb -v ON_ERROR_STOP=1 -qAt -v name="$1" <<'SQL'
+WITH revoked AS (
+    UPDATE device SET revoked_at = now()
+    WHERE name = :'name' AND revoked_at IS NULL
+    RETURNING id
+)
+SELECT count(*) || ' token(s) named "' || :'name' || '" revoked.' FROM revoked;
+SQL

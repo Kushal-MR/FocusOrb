@@ -1,0 +1,11 @@
+#!/bin/bash
+# Usage: sudo focusorb-devices
+# Lists every device token: what it may do, when it was made, and when it was revoked.
+set -euo pipefail
+[ "$(id -u)" = 0 ] && [ $# = 0 ] || { echo "Usage: sudo focusorb-devices" >&2; exit 1; }
+cd /
+# As focusorb, not the database administrator: this touches FocusOrb's own tables.
+runuser -u focusorb -- psql -d focusorb -v ON_ERROR_STOP=1 -P pager=off -c "
+    SELECT id, name, scope, date_trunc('second', created_at) AS created,
+           date_trunc('second', revoked_at) AS revoked
+    FROM device ORDER BY id"

@@ -6,23 +6,42 @@ spring:
     enabled: true
     # Look for versioned SQL migrations in the packaged resources.
     locations: classpath:db/migration
+  # No endpoint takes a form or a file. Left on, these two would read a request body of any
+  # size into memory before the token is checked.
+  mvc:
+    formcontent:
+      filter:
+        enabled: false
+  servlet:
+    multipart:
+      enabled: false
   docker:
     compose:
       # Keep Postgres running when the backend stops or restarts.
       lifecycle-management: start-only
 
 server:
+  # Only this computer can connect. On the home server, Tailscale adds HTTPS and passes
+  # requests on; during development, so does `adb reverse`. Without this line, a server
+  # started by hand would also answer anyone on the same Wi-Fi.
+  address: 127.0.0.1
   port: 8080
+  tomcat:
+    threads:
+      # One person and one phone never need more. A small pool also caps how many large
+      # uploads can be held in memory at once, which matters with a 160 MB heap.
+      max: 10
 
 focusorb:
   ingest:
-    # 1,000 single-sample items at ~500 bytes plus 49,000 extra samples at ~80 bytes
-    # is about 4.4 MB. 8 MiB leaves room for longer IDs, timestamps and whitespace.
-    max-body-bytes: 8388608
+    # The phone builds batches of at most 1 MiB, and a single heart-rate record with the
+    # 10,000-sample maximum is about 0.5 MB. 2 MiB leaves double room while keeping a
+    # forged request from filling the small heap.
+    max-body-bytes: 2097152
 
 management:
   endpoints:
     web:
       exposure:
-        # Limit HTTP diagnostics to service health and application info.
-        include: health,info
+        # Only "is it up?", which the install script checks. It reports no details.
+        include: health

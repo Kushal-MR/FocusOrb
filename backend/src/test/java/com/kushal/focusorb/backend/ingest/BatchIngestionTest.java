@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.Collections;
@@ -80,7 +81,7 @@ class BatchIngestionTest {
     @BeforeEach
     void reset() {
         jdbc.sql("TRUNCATE TABLE device CASCADE").update();
-        token = devices.register("test phone");
+        token = devices.register("test phone", DeviceCredentials.Scope.UPLOAD);
     }
 
     private static String batch(UUID id, String... items) {
@@ -163,7 +164,7 @@ class BatchIngestionTest {
         response(body, token, 200);
         response(body + " ", token, 409);
         response(batch(id, TAP), token, 409);
-        response(body, devices.register("replacement"), 409);
+        response(body, devices.register("replacement", DeviceCredentials.Scope.UPLOAD), 409);
         assertThat(count("upload_batch")).isOne();
         assertThat(count("sync_gap")).isOne();
         assertThat(count("tap_event")).isZero();
@@ -284,8 +285,8 @@ class BatchIngestionTest {
     }
 
     @Test
-    void newerSleepAndRestingVersionsCannotUndoDeletes() throws Exception {
-        // Delete existing rows in one batch, then send newer versions in a later batch.
+    void onlyAVersionNewerThanTheDeletionBringsARecordBack() throws Exception {
+        // OnePlus Health deletes and rewrites records under the same ID.
         apply(SLEEP, RESTING);
         String sleepDelete = DELETE.replace("heart_rate", "sleep").replace("pulse", "sleep");
         String restingDelete = DELETE.replace("heart_rate", "resting_heart_rate").replace("pulse", "rest");
@@ -294,11 +295,34 @@ class BatchIngestionTest {
         assertThat(deletedAt("hc_sleep_session", "sleep")).isEqualTo(deletedAt);
         assertThat(deletedAt("hc_resting_heart_rate", "rest")).isEqualTo(deletedAt);
 
-        var counts = apply(SLEEP.replace("12-02", "12-04"), RESTING.replace("12-02", "12-04"));
-        assertThat(counts.get("staleIgnored").asInt()).isEqualTo(2);
-        assertThat(counts.get("updated").asInt()).isZero();
+        // Written before the deletion, but arriving after it.
+        String late = SLEEP.replace("12-02T00", "12-02T12");
+        assertThat(apply(late).get("staleIgnored").asInt()).isOne();
         assertThat(deletedAt("hc_sleep_session", "sleep")).isEqualTo(deletedAt);
-        assertThat(deletedAt("hc_resting_heart_rate", "rest")).isEqualTo(deletedAt);
+
+        var counts = apply(SLEEP.replace("12-02", "12-04"), RESTING.replace("12-02", "12-04"));
+        assertThat(counts.get("updated").asInt()).isEqualTo(2);
+        assertThat(jdbc.sql("SELECT count(*) FROM hc_sleep_session WHERE deleted_at IS NULL")
+                .query(Integer.class).single()).isOne();
+        assertThat(jdbc.sql("SELECT count(*) FROM hc_resting_heart_rate WHERE deleted_at IS NULL")
+                .query(Integer.class).single()).isOne();
+
+        // Deleting it a second time works too.
+        assertThat(apply(sleepDelete.replace("12-03", "12-05")).get("tombstoned").asInt()).isOne();
+        assertThat(apply(SLEEP.replace("12-02", "12-04")).get("staleIgnored").asInt()).isOne();
+        assertThat(deletedAt("hc_sleep_session", "sleep")).isEqualTo(OffsetDateTime.parse("2026-12-05T00:00:00Z"));
+    }
+
+    @Test
+    void aRewrittenRecordReadBeforeItsOldDeletionSurvives() throws Exception {
+        // A history scan reads the rewritten version first. The change log then lists the older
+        // deletion on one page and the same rewritten version on the next.
+        String deletedBeforeRewrite = DELETE.replace("heart_rate", "sleep").replace("pulse", "sleep").replace("12-03", "12-01");
+        apply(SLEEP);
+        assertThat(apply(deletedBeforeRewrite).get("tombstoned").asInt()).isOne();
+        assertThat(apply(SLEEP).get("updated").asInt()).isOne();
+        assertThat(jdbc.sql("SELECT count(*) FROM hc_sleep_session WHERE deleted_at IS NULL")
+                .query(Integer.class).single()).isOne();
     }
 
     private OffsetDateTime deletedAt(String table, String id) {
@@ -519,5 +543,23 @@ class BatchIngestionTest {
         }
         assertThat(count("hc_heart_rate_record")).isEqualTo(1002);
         assertThat(count("hc_heart_rate_sample")).isEqualTo(2001);
+    }
+
+    @Test
+    void rejectsTimesFurtherAheadThanADay() throws Exception {
+        // A far-future hcLastModified would win every later comparison, so the correct
+        // version of this record could never be stored again.
+        String future = Instant.now().plus(Duration.ofDays(2)).truncatedTo(ChronoUnit.SECONDS).toString();
+        var result = response(batch(UUID.randomUUID(), SLEEP.replace("2026-12-02T00:00:00Z", future)), token, 400);
+        assertThat(result.get("detail").asString()).contains("items[0].hcLastModified");
+        assertThat(count("upload_batch")).isZero();
+        assertThat(count("hc_sleep_session")).isZero();
+    }
+
+    @Test
+    void acceptsAPhoneClockSlightlyAheadOfTheServer() throws Exception {
+        String soon = Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS).toString();
+        apply(SLEEP.replace("2026-12-02T00:00:00Z", soon));
+        assertThat(count("hc_sleep_session")).isEqualTo(1);
     }
 }

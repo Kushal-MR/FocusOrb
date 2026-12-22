@@ -11,3 +11,28 @@ ExecStart=/usr/local/bin/focusorb-backup
 # Only use the disk when nothing else wants it, so a film keeps playing smoothly.
 Nice=19
 IOSchedulingClass=idle
+
+# The backup reads Postgres through its local socket and writes one folder. Nothing else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/focusorb
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# No network at all: a socket file still works, a TCP connection does not.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=

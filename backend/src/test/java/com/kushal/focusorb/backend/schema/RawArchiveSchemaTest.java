@@ -40,7 +40,7 @@ class RawArchiveSchemaTest {
     }
 
     private long insertDevice() {
-        return jdbc.sql("INSERT INTO device (name, token_hash) VALUES ('test phone', ?) RETURNING id")
+        return jdbc.sql("INSERT INTO device (name, token_hash, scope) VALUES ('test phone', ?, 'upload') RETURNING id")
                 .param(new byte[32]).query(Long.class).single();
     }
 

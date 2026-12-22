@@ -22,8 +22,8 @@ class NightReads {
     record Night(String start, String end, int startOffsetS, int endOffsetS, long asleepMinutes,
                  long inBedMinutes, int sessionCount, HeartRate hr) {}
     record Nap(String start, String end, long minutes) {}
-    record HeartRate(Integer min, Double avg, long samples) {}
-    private record Sample(Instant time, int bpm) {}
+    record HeartRate(Double min, Double avg, long samples) {}
+    private record Sample(Instant time, double bpm) {}
 
     private final JdbcClient jdbc;
 
@@ -37,9 +37,10 @@ class NightReads {
         List<NightRule.Block> blocks;
         if (to == null) {
             var latestEnd = jdbc.sql("""
-                    SELECT end_time FROM hc_sleep_session WHERE deleted_at IS NULL
+                    SELECT end_time FROM hc_sleep_session
+                    WHERE deleted_at IS NULL AND end_time - start_time <= make_interval(hours => :maxHours)
                     ORDER BY end_time DESC LIMIT 1
-                    """).query(OffsetDateTime.class).optional();
+                    """).param("maxHours", (int) NightRule.MAX_SESSION.toHours()).query(OffsetDateTime.class).optional();
             if (latestEnd.isEmpty()) return List.of();
 
             // UTC gives SQL bounds only. The latest block's local date can be a day
@@ -118,32 +119,34 @@ class NightReads {
         if (nights.isEmpty()) return List.of();
         Instant start = nights.stream().map(NightRule.Block::start).min(Comparator.naturalOrder()).orElseThrow();
         Instant end = nights.stream().map(NightRule.Block::end).max(Comparator.naturalOrder()).orElseThrow();
+        // Two records can hold a reading for the same instant. Average them into one, as the
+        // phone does, so both show the same numbers for a night.
         return jdbc.sql("""
-                SELECT sample_time, bpm FROM live_heart_rate_sample
+                SELECT sample_time, avg(bpm)::float8 AS bpm FROM live_heart_rate_sample
                 WHERE sample_time >= :start AND sample_time < :end
-                ORDER BY sample_time
+                GROUP BY sample_time ORDER BY sample_time
                 """).param("start", start.atOffset(ZoneOffset.UTC)).param("end", end.atOffset(ZoneOffset.UTC))
                 .query((rs, row) -> new Sample(rs.getObject("sample_time", OffsetDateTime.class).toInstant(),
-                        rs.getInt("bpm"))).list();
+                        rs.getDouble("bpm"))).list();
     }
 
     private static Night toNight(NightRule.Block block, List<Sample> samples) {
         if (block == null) return null;
-        int min = Integer.MAX_VALUE;
-        long sum = 0;
+        double min = Double.MAX_VALUE;
+        double sum = 0;
         long count = 0;
         // Use the union of the actual sleep intervals. A sample in overlapping sessions
         // counts once, and a sample during a gap is outside both. Intervals are [start, end).
         for (var interval : block.intervals()) {
             int index = firstSampleAtOrAfter(samples, interval.start());
             while (index < samples.size() && samples.get(index).time().isBefore(interval.end())) {
-                int bpm = samples.get(index++).bpm();
+                double bpm = samples.get(index++).bpm();
                 min = Math.min(min, bpm);
                 sum += bpm;
                 count++;
             }
         }
-        var hr = count == 0 ? new HeartRate(null, null, 0) : new HeartRate(min, (double) sum / count, count);
+        var hr = count == 0 ? new HeartRate(null, null, 0) : new HeartRate(min, sum / count, count);
         return new Night(block.start().toString(), block.end().toString(), block.startOffsetS(), block.endOffsetS(),
                 block.asleepMinutes(), block.span().toMinutes(), block.sessionCount(), hr);
     }

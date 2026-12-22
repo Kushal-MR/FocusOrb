@@ -4,7 +4,7 @@ The phone sends `POST /api/v1/batches` with `Content-Type: application/json` and
 
 ## Request
 
-A batch contains 1 through 1,000 items, inclusive. Split larger uploads at item boundaries. An HR record and all its samples form **one** item. Each HR item accepts up to 10,000 samples, with at most 50,000 across the batch. The serialized body may contain up to 8 MiB (8,388,608 bytes) by default. Configure this with `focusorb.ingest.max-body-bytes`. The server enforces the byte limit before parsing JSON, including for chunked uploads. Each item's `type` selects its fields. This example includes all seven types.
+A batch contains 1 through 1,000 items, inclusive. Split larger uploads at item boundaries. An HR record and all its samples form **one** item. Each HR item accepts up to 10,000 samples, with at most 50,000 across the batch. The serialized body may contain up to 2 MiB (2,097,152 bytes) by default, and at most 400,000 JSON tokens. Configure this with `focusorb.ingest.max-body-bytes`. The server enforces the byte limit before parsing JSON, including for chunked uploads. Each item's `type` selects its fields. This example includes all seven types.
 
 ```json
 {
@@ -99,7 +99,8 @@ After validation, the server opens one transaction. Its first statement takes `p
 | Previously committed batch UUID, same device and same SHA-256 of the exact request bytes | Return `duplicate` without applying any items. Whitespace and field order affect the digest. |
 | Previously committed batch UUID, different device or different valid body | Return 409. |
 | New HC record or strictly newer `hcLastModified` | Insert or update the parent and its batch provenance. An accepted HR version replaces the entire sample set. |
-| Equal or older HC version, or any upsert for a tombstoned ID | Ignore the item, including its samples. Both insertion and update check the permanent tombstone. |
+| Equal or older HC version, or a version no newer than the ID's tombstone | Ignore the item, including its samples. Both insertion and update check the tombstone. |
+| Version newer than the ID's tombstone | Store it and clear `deleted_at`. The version already stored also counts, if it is newer than the tombstone, because the phone can read a rewritten record before it reaches the older deletion. Health Connect keeps the ID when an app deletes a record and writes it again. |
 | Delete whose recordType disagrees with any existing parent or tombstone for that hcId | Abort the whole batch with 409. |
 | Explicit delete with matching type or unknown ID | Store the first observation permanently and soft-delete the parent if it exists. Its samples remain archived and disappear from the live view. A repeated delete preserves the first observation. |
 | Existing tap or focus UUID in a new batch | Compare all immutable event fields, excluding upload metadata. Identical content counts as a retry. Different content aborts the whole batch with 409. |
@@ -139,3 +140,11 @@ Errors use RFC 9457 `application/problem+json`. Item and sample indexes start at
 ```json
 {"title":"Bad Request","status":400,"detail":"items[1].samples[0].bpm must be less than or equal to 300"}
 ```
+
+## Limits and refusals added in the security review
+
+- The token needs the `upload` or `all` scope. A `read` token gets 403, and the phone then waits for a new token.
+- A timestamp more than one day ahead of the server's clock gets 400. Stored as `hcLastModified`, it would beat every later, correct version.
+- One upload is processed at a time and two may wait. Any further one gets 503, which the phone retries.
+- One focus session may name at most 500 apps in `distractionsPerApp`, and a batch with more than 100 invalid counts gets 400 at once.
+- `observedAt` on a delete is the latest time the phone knows the record still existed, not the time it noticed the deletion. Otherwise a record written again before the phone looked would be ignored.
