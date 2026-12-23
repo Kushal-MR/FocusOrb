@@ -28,10 +28,37 @@ class ImmutableEvents {
         var fields = Map.of("start", HealthRecords.utc(f.startedAt()), "end", HealthRecords.utc(f.endedAt()),
                 "offset", f.zoneOffsetS(), "minutes", f.plannedMinutes(), "outcome", f.outcome().name(),
                 "count", f.distractions(), "apps", json.writeValueAsString(f.distractionsPerApp()), "by", f.startedBy().name());
+        if (settleGuess(batch, f, fields, counts)) return;
         insertOrCompare("focus_session", "session_id", f.sessionId(),
                 "started_at, ended_at, zone_offset_s, planned_minutes, outcome, distractions, distractions_per_app, started_by",
                 ":start, :end, :offset, :minutes, :outcome, :count, CAST(:apps AS jsonb), :by",
                 fields, batch, index, counts);
+    }
+
+    /**
+     * The one exception to "events never change". When the phone loses contact with the watch it
+     * can only guess how a session ended: "expired" or "unfinished". The watch's real outcome may
+     * arrive hours later and replaces the guess. A guess never replaces a real outcome.
+     */
+    private boolean settleGuess(UUID batch, Batch.Focus f, Map<String, ?> fields, BatchWriter.Counts counts) {
+        String sameSession = """
+                 WHERE session_id = :id AND started_at = :start AND planned_minutes = :minutes AND started_by = :by
+                """;
+        var params = new HashMap<String, Object>(fields);
+        params.put("id", f.sessionId());
+        params.put("batch", batch);
+        if (f.outcome().name().equals("expired") || f.outcome().name().equals("unfinished")) {
+            boolean known = jdbc.sql("SELECT EXISTS (SELECT 1 FROM focus_session" + sameSession
+                    + " AND outcome NOT IN ('expired', 'unfinished'))").params(params).query(Boolean.class).single();
+            if (known) counts.staleIgnored++;
+            return known;
+        }
+        int settled = jdbc.sql("""
+                UPDATE focus_session SET ended_at = :end, outcome = :outcome, distractions = :count,
+                    distractions_per_app = CAST(:apps AS jsonb), batch_id = :batch, updated_at = now()
+                """ + sameSession + " AND outcome IN ('expired', 'unfinished')").params(params).update();
+        counts.updated += settled;
+        return settled == 1;
     }
 
     private void insertOrCompare(String table, String key, UUID id, String columns, String values,

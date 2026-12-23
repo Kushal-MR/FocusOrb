@@ -104,6 +104,7 @@ After validation, the server opens one transaction. Its first statement takes `p
 | Delete whose recordType disagrees with any existing parent or tombstone for that hcId | Abort the whole batch with 409. |
 | Explicit delete with matching type or unknown ID | Store the first observation permanently and soft-delete the parent if it exists. Its samples remain archived and disappear from the live view. A repeated delete preserves the first observation. |
 | Existing tap or focus UUID in a new batch | Compare all immutable event fields, excluding upload metadata. Identical content counts as a retry. Different content aborts the whole batch with 409. |
+| Focus session stored as `expired` or `unfinished`, now sent with a real outcome | Replace the outcome, end and distractions, and count it as updated. Those two outcomes are the phone's guess after losing contact with the watch. A guess that arrives after the real outcome is ignored. |
 | Sync gap | Insert one observation. Resending it in a new batch records another observation. |
 
 A failed transaction rolls back its receipt and every item, including earlier successful writes. After a lost response, retry the original bytes. After a validation or item conflict, correct the cause before retrying.

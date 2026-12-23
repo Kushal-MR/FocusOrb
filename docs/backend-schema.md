@@ -110,7 +110,7 @@ plus the same `NOT EXISTS` guard on the fresh-insert path (done in the repositor
 
 When a changes token expires, the phone re-reads the window for that record type and uploads the records as normal upserts. The server records the window in `sync_gap`, meaning deletions in this window may have been missed.
 
-### `focus_session` (ours, immutable)
+### `focus_session` (ours, immutable except for a guessed outcome)
 | column | type | notes |
 |---|---|---|
 | `session_id` | `uuid` PK | client-generated |
@@ -124,6 +124,8 @@ When a changes token expires, the phone re-reads the window for that record type
 | `started_by` | `text not null` | `watch / phone / nfc` |
 | `batch_id` | `uuid not null` FK → upload_batch | |
 | `updated_at` | `timestamptz not null default now()` | server clock at insert |
+
+**Exception, added 2026-12-23:** `expired` and `unfinished` are the phone's guess after losing contact with the watch. The watch's real outcome replaces them once, and a guess never replaces a real outcome.
 
 The phone uploads a session only after it ends. Live state stays on the devices. Finalized-only uploads need no version comparison, so a phone clock rollback cannot make a stale update win.
 

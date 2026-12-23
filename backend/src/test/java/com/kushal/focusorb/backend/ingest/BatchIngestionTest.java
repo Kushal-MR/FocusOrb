@@ -331,12 +331,26 @@ class BatchIngestionTest {
     }
 
     @Test
+    void theWatchsOutcomeReplacesThePhonesGuessButNeverTheOtherWayRound() throws Exception {
+        String guess = FOCUS.replace("completed", "expired").replace("00:25:00Z", "00:26:00Z");
+        assertThat(apply(guess).get("inserted").asInt()).isOne();
+        assertThat(apply(FOCUS).get("updated").asInt()).isOne();
+        assertThat(apply(FOCUS).get("retried").asInt()).isOne();
+        // A guess that was stuck on the phone and arrives last changes nothing.
+        assertThat(apply(guess).get("staleIgnored").asInt()).isOne();
+        assertThat(jdbc.sql("SELECT outcome || ' ' || extract(epoch FROM ended_at - started_at)::int FROM focus_session")
+                .query(String.class).single()).isEqualTo("completed 1500");
+        // Another session under the same ID is still a mistake, guess or not.
+        response(batch(UUID.randomUUID(), guess.replace("\"plannedMinutes\":25", "\"plannedMinutes\":40")), token, 409);
+    }
+
+    @Test
     void immutableConflictsRollBackEverythingIncludingTheClaim() throws Exception {
         assertThat(apply(TAP, FOCUS).get("inserted").asInt()).isEqualTo(2);
         assertThat(apply(TAP, FOCUS.replace("\"a\":1,\"b\":2", "\"b\":2,\"a\":1")).get("retried").asInt()).isEqualTo(2);
         UUID id = UUID.randomUUID();
         response(batch(id, GAP, TAP.replace("bottle", "desk")), token, 409);
-        response(batch(id, GAP, FOCUS.replace("completed", "expired")), token, 409);
+        response(batch(id, GAP, FOCUS.replace("completed", "shattered")), token, 409);
         assertThat(count("sync_gap")).isZero();
         assertThat(count("upload_batch")).isEqualTo(2);
         assertThat(count("tap_event")).isOne();
