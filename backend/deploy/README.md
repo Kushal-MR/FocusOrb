@@ -43,7 +43,7 @@ Each update also saves `before-update.dump` first, in case the new version goes 
 ## Encrypt the backups
 Backups hold your sleep and heart-rate history. Encrypted, they are safe to keep on another computer or in a cloud drive.
 
-1. On your own computer, not the server, install [age](https://github.com/FiloSottile/age) and run `age-keygen -o focusorb-backup-key.txt`. Keep that file in your password manager. **Without it, the encrypted backups cannot be opened by anyone.**
+1. On your own computer, not the server, install [age](https://github.com/FiloSottile/age) and run `age-keygen -pq=false -o focusorb-backup-key.txt`. (`-pq=false` makes the classic key type. Newer versions of age make a type that the server's version can't use.) Keep that file in your password manager. **Without it, the encrypted backups cannot be opened by anyone.**
 2. It prints a public key starting with `age1`. On the server, put that line in `/etc/focusorb-backup-recipients`.
 3. Run `sudo systemctl start focusorb-backup`, copy the new `.dump.age` file to your computer, and check that it opens: `age -d -i focusorb-backup-key.txt -o history.dump <file>.dump.age`.
 4. Only then delete the older, readable `.dump` files.
