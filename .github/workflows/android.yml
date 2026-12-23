@@ -32,7 +32,7 @@ jobs:
     steps:
       # A tag can be moved to other code later. A commit ID cannot; Dependabot keeps it current.
       # Check out the source and Gradle wrapper so the runner can build this revision.
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # No step pushes, so do not leave the token on disk for later steps.
           persist-credentials: false
