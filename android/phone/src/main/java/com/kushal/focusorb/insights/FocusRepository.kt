@@ -30,7 +30,8 @@ class FocusRepository(private val dao: SyncDao) {
                 FocusSession(
                     UUID.fromString(row.id), Instant.ofEpochMilli(row.startedAt), row.offset,
                     row.minutes, row.outcome?.let(Outcome::valueOf), row.hits,
-                    apps.keys().asSequence().associateWith { apps.getInt(it) }
+                    apps.keys().asSequence().associateWith { apps.getInt(it) },
+                    row.endedAt?.let(Instant::ofEpochMilli)
                 )
             }
             focusInsights(sessions, startDate, endDateExclusive)

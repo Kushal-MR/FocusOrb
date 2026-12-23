@@ -6,14 +6,11 @@ import com.kushal.focusorb.insights.NightRule
 import com.kushal.focusorb.insights.SleepSession
 import com.kushal.focusorb.sync.core.Outcome
 import com.kushal.focusorb.ui.orb.nearestTurn
-import com.kushal.focusorb.ui.orb.starPosition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
-import kotlin.math.hypot
 
 class ScreenLogicTest {
     private val start = 1_000_000_000L
@@ -82,12 +79,11 @@ class ScreenLogicTest {
     }
 
     @Test
-    fun starsStayOnScreenAndOffTheOrb() {
-        for (x in 0..20) for (y in 0..20) {
-            val (px, py) = starPosition(x / 20f, y / 20f, 360f, 380f, 20f, 108f)
-            assertTrue(px in 19.9f..340.1f && py in 19.9f..360.1f)
-            assertTrue(hypot(px - 180f, py - 190f) >= 107.9f)
-        }
+    fun minutesDoneMatchesTheLightInTheOrb() {
+        val live = liveSession(entry(), start, expiry, start)!!
+        assertEquals("0 of 20 minutes done", minutesDone(live, start + 59_000))
+        assertEquals("15 of 20 minutes done", minutesDone(live, start + 15 * minute))
+        assertEquals("20 of 20 minutes done", minutesDone(live, start + 20 * minute))
     }
 
     @Test
@@ -95,5 +91,18 @@ class ScreenLogicTest {
         fun day(minutes: Int) = FocusDay(LocalDate.of(2026, 12, 1), minutes, 1, 0)
         assertNull(usualMinutes(listOf(day(20), day(40), day(0))))
         assertEquals(40L, usualMinutes(listOf(day(20), day(0), day(40), day(60))))
+    }
+
+    @Test fun sessionsAreGroupedByTheDayTheyBegan() {
+        // 20 December 23:30 and 21 December 00:30, both in India (UTC+5:30).
+        val late = Entry(Instant.parse("2026-12-20T18:00:00Z").toEpochMilli(), 30, Outcome.COMPLETED, 0, emptyMap(), null, null, 19800)
+        val early = late.copy(sessionId = Instant.parse("2026-12-20T19:00:00Z").toEpochMilli(), plannedMinutes = 60)
+        val failed = early.copy(sessionId = Instant.parse("2026-12-21T06:00:00Z").toEpochMilli(), outcome = Outcome.SHATTERED)
+        assertEquals(listOf(
+            SessionLine.Day(LocalDate.of(2026, 12, 21), 60), SessionLine.Session(failed), SessionLine.Session(early),
+            SessionLine.Day(LocalDate.of(2026, 12, 20), 30), SessionLine.Session(late)
+        ), sessionLines(listOf(early, late, failed)))
+        assertEquals("Yesterday", dayName(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 21)))
+        assertEquals("Sunday 20 December", dayName(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 23)))
     }
 }

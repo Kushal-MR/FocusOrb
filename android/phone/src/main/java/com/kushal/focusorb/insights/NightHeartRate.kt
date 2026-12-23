@@ -5,21 +5,22 @@ import java.time.Instant
 
 data class HeartRatePoint(val time: Instant, val bpm: Double)
 
-data class NightHeartRate(
+/** Heart rate during a night, or during a focus session. */
+data class HeartRateLine(
     val segments: List<List<HeartRatePoint>>,
     val minBpm: Double?,
     val averageBpm: Double?,
     val count: Int
 )
 
-fun summarizeHeartRate(night: SleepBlock, readings: List<HeartRatePoint>): NightHeartRate {
+fun summarizeHeartRate(intervals: List<SleepInterval>, readings: List<HeartRatePoint>): HeartRateLine {
     val merged = readings.groupBy { it.time }.toSortedMap().map { (time, duplicates) ->
         HeartRatePoint(time, duplicates.map { it.bpm }.average())
     }
     val segments = mutableListOf<List<HeartRatePoint>>()
     val maxGap = Duration.ofMinutes(10)
     var index = 0
-    for (interval in night.intervals) {
+    for (interval in intervals) {
         var segment = mutableListOf<HeartRatePoint>()
         while (index < merged.size && merged[index].time < interval.start) index++
         while (index < merged.size && merged[index].time < interval.end) {
@@ -35,7 +36,7 @@ fun summarizeHeartRate(night: SleepBlock, readings: List<HeartRatePoint>): Night
         if (segment.isNotEmpty()) segments.add(segment)
     }
     val points = segments.flatten()
-    return NightHeartRate(
+    return HeartRateLine(
         segments, points.minOfOrNull { it.bpm },
         if (points.isEmpty()) null else points.map { it.bpm }.average(), points.size
     )

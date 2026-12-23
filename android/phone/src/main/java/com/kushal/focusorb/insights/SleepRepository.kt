@@ -58,22 +58,31 @@ class SleepRepository(context: Context) {
         }
     }
 
-    suspend fun heartRate(night: SleepBlock): SleepResult<NightHeartRate> =
+    suspend fun heartRate(night: SleepBlock) = heartRate(night.start, night.end, night.intervals)
+
+    /** Heart rate during a focus session. The watch saves about one reading every two minutes. */
+    suspend fun heartRate(start: Instant, end: Instant): SleepResult<HeartRateLine> {
+        val during = listOf(SleepInterval(start, end))
+        sampleHeartRate?.let { return SleepResult.Available(summarizeHeartRate(during, it(start, end))) }
+        return heartRate(start, end, during)
+    }
+
+    private suspend fun heartRate(from: Instant, to: Instant, intervals: List<SleepInterval>): SleepResult<HeartRateLine> =
         read(HeartRateRecord::class) { client, granted ->
             val cutoff = historyCutoff(granted)
-            if (cutoff != null && night.start < cutoff) {
+            if (cutoff != null && from < cutoff) {
                 SleepResult.PermissionMissing(setOf(HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY))
             } else {
                 // A series record can start before bedtime and still contain samples during sleep.
                 // Keep the lookback bounded so one chart doesn't page through days of heart rate.
-                val lookback = night.start.minus(Duration.ofHours(1))
+                val lookback = from.minus(Duration.ofHours(1))
                 val start = if (cutoff == null) lookback else maxOf(cutoff, lookback)
                 val readings = client.readAll(
-                    HeartRateRecord::class, TimeRangeFilter.between(start, night.end)
+                    HeartRateRecord::class, TimeRangeFilter.between(start, to)
                 ).flatMap { record ->
                     record.samples.map { HeartRatePoint(it.time, it.beatsPerMinute.toDouble()) }
                 }
-                SleepResult.Available(summarizeHeartRate(night, readings))
+                SleepResult.Available(summarizeHeartRate(intervals, readings))
             }
         }
 
@@ -104,6 +113,11 @@ class SleepRepository(context: Context) {
         } catch (e: Exception) {
             SleepResult.Failed(e)
         }
+    }
+
+    companion object {
+        /** Set only by the demo app, whose made-up sessions have no real heart rate. */
+        var sampleHeartRate: ((Instant, Instant) -> List<HeartRatePoint>)? = null
     }
 
     private fun historyCutoff(granted: Set<String>): Instant? =

@@ -11,6 +11,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -23,10 +26,10 @@ import com.kushal.focusorb.insights.SleepBlock
 import com.kushal.focusorb.insights.SleepDay
 import com.kushal.focusorb.insights.SleepResult
 import com.kushal.focusorb.ui.orb.FocusOrb
+import com.kushal.focusorb.ui.orb.GalaxyState
 import com.kushal.focusorb.ui.orb.ORB_RADIUS_FRACTION
 import com.kushal.focusorb.ui.orb.OrbState
 import com.kushal.focusorb.ui.orb.RollingCounter
-import com.kushal.focusorb.ui.orb.Sky
 import com.kushal.focusorb.ui.theme.Coral
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -46,10 +49,12 @@ internal fun TodayScreen(
     usual: Long?,
     sleep: SleepResult<List<SleepDay>>?,
     setupComplete: Boolean,
+    galaxy: GalaxyState,
     labelFor: (String) -> String,
     onSettings: () -> Unit
 ) {
     val now = rememberNow(live)
+    val ball = with(LocalDensity.current) { (ORB_AREA / 2 * ORB_RADIUS_FRACTION).toPx() }
     val stars = insights?.stars
     val focused = insights?.days?.sumOf { it.focusedMinutes }?.toLong() ?: 0L
 
@@ -64,12 +69,16 @@ internal fun TodayScreen(
         }
 
         Box(Modifier.fillMaxWidth().height(350.dp), contentAlignment = Alignment.Center) {
-            Sky(stars, skyDescription(stars?.size), orbRadius = ORB_AREA / 2 * ORB_RADIUS_FRACTION + 18.dp)
             FocusOrb(
                 state = when { live == null -> OrbState.READY; live.pausedAt != null -> OrbState.PAUSED; else -> OrbState.FOCUSING },
                 fill = live?.progress(now) ?: 0f,
                 distractions = live?.distractions ?: 0,
-                modifier = Modifier.size(ORB_AREA)
+                // The stars behind part around the orb, so the sky has to know where it is.
+                modifier = Modifier.size(ORB_AREA).onGloballyPositioned {
+                    galaxy.orbRadius = ball
+                    galaxy.orb = it.boundsInRoot().center
+                },
+                galaxy = galaxy
             )
         }
 
@@ -86,7 +95,7 @@ internal fun TodayScreen(
             } }
             Spacer(Modifier.height(4.dp))
             Text(
-                if (live != null) liveSentence(live, remaining) else restSentence(stars?.size, usual),
+                if (live != null) liveSentence(live, remaining, now) else restSentence(stars?.size, usual),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
             )
         }
@@ -100,7 +109,7 @@ internal fun TodayScreen(
     }
 }
 
-private fun skyDescription(stars: Int?) = when (stars) {
+internal fun skyDescription(stars: Int?) = when (stars) {
     null -> "Loading your sky"
     0 -> "A clear sky, no stars yet today"
     else -> "${count(stars, "star")} in today's sky"
@@ -111,14 +120,20 @@ private fun spokenTime(ms: Long): String {
     return "${count((seconds / 60).toInt(), "minute")} ${count((seconds % 60).toInt(), "second")} left"
 }
 
-private fun liveSentence(live: LiveSession, remaining: Long?): String {
+private fun liveSentence(live: LiveSession, remaining: Long?, now: Long): String {
     val hits = if (live.distractions > 0) " · " + count(live.distractions, "distraction") else ""
     return when {
         live.pausedAt != null -> "Paused. Resume on your watch."
         remaining == 0L -> "Finishing on your watch"
-        live.endsAt != null -> "Until ${timeOf(live.endsAt, ZoneId.systemDefault())}$hits"
+        live.endsAt != null -> minutesDone(live, now) + hits
         else -> "Session running on your watch$hits"
     }
+}
+
+/** Says in words what the light in the orb shows. */
+internal fun minutesDone(live: LiveSession, now: Long): String {
+    val planned = live.plannedMs / 60_000
+    return "${(live.progress(now).toDouble() * planned + 0.001).toLong()} of $planned minutes done"
 }
 
 private fun restSentence(stars: Int?, usual: Long?): String {

@@ -1,68 +1,149 @@
 package com.kushal.focusorb.ui
 
-import android.text.format.DateUtils
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.kushal.focusorb.SessionHistoryStore
+import com.kushal.focusorb.SessionHistoryStore.Entry
+import com.kushal.focusorb.insights.HeartRateLine
+import com.kushal.focusorb.insights.SleepResult
+import com.kushal.focusorb.insights.isFlawless
+import com.kushal.focusorb.insights.starTier
 import com.kushal.focusorb.sync.core.Outcome
+import com.kushal.focusorb.sync.core.sessionUuid
+import com.kushal.focusorb.ui.orb.Star
+import com.kushal.focusorb.ui.orb.scale
+import com.kushal.focusorb.ui.theme.Coral
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+import kotlin.math.sqrt
 
+/** One session. Tapping it opens its heart rate in place, so the sessions around it stay in view. */
 @Composable
 internal fun SessionRow(
-    entry: SessionHistoryStore.Entry,
-    openSessionId: Long?,
-    labelFor: (String) -> String
+    entry: Entry,
+    running: Boolean,
+    open: Boolean,
+    labelFor: (String) -> String,
+    heartRate: suspend (Instant, Instant) -> SleepResult<HeartRateLine>,
+    onClick: () -> Unit
 ) {
-    val (outcomeText, outcomeColor) = describeOutcome(entry, openSessionId)
-
-    val distractionText = when (entry.distractions) {
-        0 -> "No distractions"
-        1 -> "1 distraction"
-        else -> "${entry.distractions} distractions"
-    } + (entry.topApp?.let { " · mostly ${labelFor(it)}" } ?: "")
-
-    Column(modifier = Modifier.padding(vertical = 12.dp)) {
-        Row {
-            Text(text = outcomeText, color = outcomeColor, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Spacer(modifier = Modifier.width(8.dp))
-            if (entry.plannedMinutes > 0) {
-                Text(text = "${entry.plannedMinutes} min", color = TextSecondary, fontSize = 15.sp)
+    val card = MaterialTheme.colorScheme.surfaceContainer
+    val background by animateColorAsState(if (open) card.copy(alpha = 0.95f) else card.copy(alpha = 0f), label = "row")
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), shape = RoundedCornerShape(24.dp), color = background) {
+        Column(Modifier.clickable(onClick = onClick).semantics { stateDescription = if (open) "Open" else "Closed" }
+            .padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (entry.outcome == Outcome.COMPLETED && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val tier = starTier(entry.plannedMinutes)
+                    Box(Modifier.size(40.dp), Alignment.Center) {
+                        // Closer together than in the sky, because a tiny star would be hard to see here.
+                        Star(entry.uuid, tier, entry.flawless, false, Modifier.size(40.dp * sqrt(tier.scale)))
+                    }
+                } else Box(Modifier.size(40.dp), Alignment.Center) { StarMark(entry) }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(if (entry.plannedMinutes > 0) count(entry.plannedMinutes, "minute") else "Session",
+                        style = MaterialTheme.typography.bodyLarge)
+                    val result = resultName(entry, running)
+                    Text(listOfNotNull(result, distractionText(entry, labelFor)).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (entry.distractions > 0) Coral else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(entry.began.format(DateTimeFormatter.ofPattern("HH:mm")), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = DateUtils.getRelativeTimeSpanString(
-                    entry.sessionId,
-                    System.currentTimeMillis(),
-                    DateUtils.MINUTE_IN_MILLIS
-                ).toString(),
-                color = TextSecondary,
-                fontSize = 12.sp
-            )
+            AnimatedVisibility(open) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (entry.outcome == Outcome.COMPLETED && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val tier = starTier(entry.plannedMinutes)
+                        Star(entry.uuid, tier, entry.flawless, true, Modifier.padding(top = 8.dp).size(230.dp * tier.scale))
+                    }
+                    SessionHeartRate(entry, heartRate)
+                }
+            }
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(text = distractionText, color = TextSecondary, fontSize = 13.sp)
     }
 }
 
-private fun describeOutcome(entry: SessionHistoryStore.Entry, openSessionId: Long?): Pair<String, Color> =
-    when (entry.outcome) {
-        // Weight carries the meaning instead of colour: outcomes that count
-        // (completed, shattered, live) read in full white, the rest recede.
-        Outcome.COMPLETED -> "Completed" to TextPrimary
-        Outcome.SHATTERED -> "Shattered" to TextPrimary
-        Outcome.CANCELLED -> "Cancelled" to TextSecondary
-        // The watch went quiet and the phone closed the session itself.
-        Outcome.EXPIRED -> "Lost contact" to TextSecondary
-        Outcome.UNFINISHED -> "Unfinished" to TextSecondary
-        null -> if (entry.sessionId == openSessionId) "In progress" to TextPrimary else "Paused" to TextSecondary
+/** The same star as in the sky: larger for a longer session. One that wasn't finished is an empty ring. */
+@Composable
+private fun StarMark(entry: Entry) {
+    val bright = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.size(28.dp)) {
+        if (entry.outcome != Outcome.COMPLETED) {
+            drawCircle(muted.copy(alpha = 0.6f), 3.5.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+            return@Canvas
+        }
+        val long = (6 + 2.5f * starTier(entry.plannedMinutes).ordinal).dp.toPx()
+        drawPath(Path().apply {
+            // Four points, joined by lines that curve in towards the middle.
+            moveTo(center.x, center.y - long)
+            quadraticTo(center.x, center.y, center.x + long, center.y)
+            quadraticTo(center.x, center.y, center.x, center.y + long)
+            quadraticTo(center.x, center.y, center.x - long, center.y)
+            quadraticTo(center.x, center.y, center.x, center.y - long)
+            close()
+        }, bright)
+        if (entry.flawless) drawCircle(bright, 1.8.dp.toPx(), center + Offset(8.5.dp.toPx(), -7.5.dp.toPx()))
     }
+}
+
+@Composable
+private fun SessionHeartRate(entry: Entry, heartRate: suspend (Instant, Instant) -> SleepResult<HeartRateLine>) {
+    val start = Instant.ofEpochMilli(entry.sessionId)
+    val end = Instant.ofEpochMilli(entry.endedAt ?: (entry.sessionId + entry.plannedMinutes * 60_000L))
+    val reading by produceState<SleepResult<HeartRateLine>?>(null, entry.sessionId, entry.endedAt) {
+        value = heartRate(start, end)
+    }
+    // One height for every case, so the list doesn't jump when the reading arrives.
+    Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 4.dp).height(116.dp),
+        contentAlignment = Alignment.CenterStart) {
+        val line = (reading as? SleepResult.Available)?.value
+        if (line?.averageBpm != null && line.count >= 3) HeartRateChart(line, start, end)
+        else Text(when (reading) {
+            null -> ""
+            is SleepResult.Available -> "No heart rate was saved for this session. It can take a while to arrive from OnePlus Health."
+            is SleepResult.PermissionMissing -> "Allow heart rate in Settings, under Sync, to see it here."
+            SleepResult.Unavailable -> "This phone has no Health Connect, so there is no heart rate."
+            is SleepResult.Failed -> "Couldn't read your heart rate. Close the session and open it again to retry."
+        }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val Entry.uuid get() = UUID.fromString(sessionUuid(sessionId))
+private val Entry.flawless get() = outcome == Outcome.COMPLETED && isFlawless(plannedMinutes, distractions)
+
+private fun distractionText(entry: Entry, labelFor: (String) -> String) =
+    if (entry.flawless) "No distractions, flawless"
+    else if (entry.distractions == 0) "No distractions"
+    else count(entry.distractions, "distraction") + (entry.topApp?.let { ", mostly ${labelFor(it)}" } ?: "")
+
+/** Null for a finished session: that is the normal case, and its star already says so. */
+private fun resultName(entry: Entry, running: Boolean): String? = when (entry.outcome) {
+    Outcome.COMPLETED -> null
+    Outcome.SHATTERED -> "Shattered"
+    Outcome.CANCELLED -> "Cancelled"
+    // The watch went quiet and the phone closed the session itself.
+    Outcome.EXPIRED -> "Lost contact"
+    Outcome.UNFINISHED -> "Unfinished"
+    null -> if (running) "In progress" else "Paused"
+}

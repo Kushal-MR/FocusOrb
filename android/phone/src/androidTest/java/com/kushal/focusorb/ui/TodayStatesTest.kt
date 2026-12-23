@@ -11,13 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kushal.focusorb.insights.FocusSession
 import com.kushal.focusorb.insights.focusInsights
 import com.kushal.focusorb.sync.core.Outcome
+import com.kushal.focusorb.ui.orb.GalaxyState
 import com.kushal.focusorb.ui.theme.FocusOrbTheme
 import org.junit.Rule
 import org.junit.Test
@@ -51,7 +51,7 @@ class TodayStatesTest {
         compose.setContent {
             FocusOrbTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    TodayScreen(today, live, focusInsights(sessions, today, today.plusDays(1)), 55, null, true,
+                    TodayScreen(today, live, focusInsights(sessions, today, today.plusDays(1)), 55, null, true, GalaxyState(),
                         { "Example" }, {})
                 }
             }
@@ -78,10 +78,8 @@ class TodayStatesTest {
         live = null
         sessions = sessions + session(3, 40)
         step(650)
-        save("5-star-leaving")
-        step(1500)
-        compose.onNodeWithContentDescription("4 stars in today's sky").assertExists()
-        save("6-star-home")
+        compose.onNodeWithText("4 stars today. Your usual is 55 min.").assertExists()
+        save("5-finished")
     }
 
     private fun step(millis: Long) = compose.mainClock.advanceTimeBy(millis)

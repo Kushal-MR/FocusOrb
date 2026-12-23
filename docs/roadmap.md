@@ -3,17 +3,15 @@
 Updated 2026-12-23. Sizes: **S** one evening, **M** two to four, **L** one to three weeks. Run at most two things at once: your ML and one app or server task.
 
 ## Done
-Health Connect spike, server and ingestion API, phone sync, home server, first web page, the redesigned Today, Focus and Settings screens, and the security review.
+Health Connect spike, server and ingestion API, phone sync, home server, first web page, the redesigned Today, Focus and Settings screens, the security review, and encrypted backups with a tested restore (23 December).
 
 ## Next, in order
 
-### 1. Land what is built (S, first evening at home)
-Commit, install on the phone and laptop, follow the checklist in `security.md`.
-**Done when** CI is green, the phone uploads with its new token, and a real 20-minute watch session shows the countdown and adds a star.
+### 1. One real watch session (S)
+Everything is installed on the phone and laptop. Still to see with the real watch: a 20-minute session with its countdown, blocking and star.
 
-### 2. Backups off the laptop (S, before New Year)
-The laptop's hard drive is old, and it holds the only long-term copy.
-**Done when** an encrypted backup has been copied to the PC, opened, and its row counts match.
+### 2. Keep a backup off the laptop (S, repeats)
+The first one is on the PC. Copy a new one over about once a month, because the laptop's hard drive is old.
 
 ### 3. Machine learning (L, you write it, from 23 December)
 Follow `ml/notes/walch-dataset.md`:
@@ -25,14 +23,18 @@ Follow `ml/notes/walch-dataset.md`:
 
 Decide what counts as good enough **before** the first full run. Heart rate alone is a weak signal, so a clear negative result is a valid result, and the app then shows no stages. If it is good enough, export the model's numbers as JSON and run it on the phone, tested against Python's answers with a shared file, as the night rule already is.
 
-### 4. Watch reliability (M, needs the watch at hand)
-Do this together with the watch's new look, so its large `MainActivity` is opened up only once.
-Found in the review, and the most useful fixes for daily use:
-- A session finished while the phone is out of reach is lost. The watch should keep it until the phone confirms.
-- Tapping the session on the watch face can restart the app and lose the timer (`FLAG_ACTIVITY_CLEAR_TASK`).
-- Leaving the watch app mid-session never tells the phone, which keeps checking apps until the planned end.
-- The countdown follows the wall clock, so a clock change shortens or stretches it. Use elapsed time.
-- A late distraction message can hit the next session. Include the session ID.
+### 4. Watch app update (M)
+Reliability, built 23 December, **not yet tried on the real watch**:
+- A finished session waits on the watch until the phone has saved it, and replaces the phone's "Lost contact" guess.
+- Tapping the running session on the watch face returns to it instead of restarting the app.
+- Closing the watch app mid-session tells the phone at once.
+- The countdown no longer follows the wall clock, and a late distraction can't hit the next session.
+
+**Install order matters:** laptop, then phone, then watch. An older server refuses a corrected session.
+
+Try on the watch: finish a session with the phone's Bluetooth off, turn it on again, and check that it shows as completed with a star.
+
+Still to do: the watch's new look, to match the phone. It waits for the owner's design changes.
 
 ### 5. Sleep screen (M to L, Claude builds)
 Last night with its heart-rate line, 14, 30 and 90 nights, bed and wake times, regularity, naps. The data code exists and is tested. Move the Health Connect permission out of Sync details, where it is hard to find.
@@ -43,6 +45,11 @@ Last night with its heart-rate line, 14, 30 and 90 nights, bed and wake times, r
 - Rotate the signing key with `apksigner rotate`. **Do not simply create a new key:** the apps would have to be uninstalled, and the stars live only on the watch.
 - "Restore focus history" from the server, because a new phone starts with an empty sky.
 - Font, icon, watch colours, README screenshots.
+
+### New Year focus goal (from 1 January 2027)
+The owner starts using focus sessions daily, and wants to look back at the end of the year.
+- **By 1 January:** the design is settled, and phone and watch are updated. Real sessions count from the first day, so no later update may lose them.
+- **During the year:** a year view with all 12 months of stars, total hours, best month and longest streak. The data is already stored, so it can be built later without losing anything.
 
 ### 7. Server care (M)
 Separate database roles, a port below 1024, split rejected batches, and a warning in the app when nothing has been uploaded or backed up for a week.

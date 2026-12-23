@@ -84,3 +84,9 @@ private fun AppActionRow(app: AppRow, action: String, onAction: () -> Unit) {
         TextButton(onAction) { Text(action) }
     }
 }
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, Modifier.padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleLarge)
+}

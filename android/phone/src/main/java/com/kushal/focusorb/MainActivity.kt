@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +32,8 @@ class MainActivity : ComponentActivity() {
         }
         win.attributes = lp
         
-        enableEdgeToEdge()
+        // The app is always dark, so the clock and battery must be light, also when the phone is in light mode.
+        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         setContent {
             FocusOrbTheme {
                 Surface(

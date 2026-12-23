@@ -28,7 +28,7 @@ The owner is a 2nd-year CSE student building this to **learn** (Spring Boot, SQL
 ## Decisions already made (don't relitigate without a strong reason)
 - **One phone app.** Wearable Data Layer needs the same applicationId (`com.kushal.focusorb`) + signing key on watch and phone, so new phone features go in `android/phone`, never a second app.
 - **Backend:** Java Spring Boot, PostgreSQL on a home Linux laptop (systemd, no Docker there; Docker for dev/tests), off most of the time, reached from the phone over Tailscale. Data access with `JdbcClient` + handwritten SQL (not JPA). Flyway migrations. Testcontainers tests. GitHub Actions CI.
-- **Idempotency:** NFC taps and focus sessions are immutable events with client UUIDs + `ON CONFLICT DO NOTHING`. Focus sessions are uploaded only once finished. Health Connect records are mutable/deletable → key on HC `metadata.id`, **upsert only if newer** (`lastModifiedTime`), soft delete. A deleted record comes back only as a version newer than its deletion, because OHealth reuses IDs.
+- **Idempotency:** NFC taps and focus sessions are immutable events with client UUIDs + `ON CONFLICT DO NOTHING`. One exception: a session the phone guessed as `expired` or `unfinished` is replaced by the watch's real outcome. Focus sessions are uploaded only once finished. Health Connect records are mutable/deletable → key on HC `metadata.id`, **upsert only if newer** (`lastModifiedTime`), soft delete. A deleted record comes back only as a version newer than its deletion, because OHealth reuses IDs.
 - **Raw vs derived:** raw tables written only by ingestion; cleaned/merged nights, nap separation and ML predictions (with `model_version`) live in recomputable derived tables.
 - **Time:** store `timestamptz` + the source zone offset; "which night" is decided in local time.
 - **Offline-first phone:** Room queue → WorkManager upload with backoff; Health Connect changes tokens expire (~30 days) → recover by re-reading a window.
@@ -45,5 +45,6 @@ See `docs/roadmap.md` for what is done, what is next and in which order. Read `d
 - **Never run git commit/push or add any AI co-author / "Generated with" lines.** The owner makes all commits under his own account.
 - Don't modify `android/watch` or `android/phone` behaviour unless the task says so — they are shipped apps.
 - Kotlin: Android Gradle Plugin 9 (built-in Kotlin), version catalog in `android/gradle/libs.versions.toml`; add dependencies there, not inline.
+- To judge the design, use the demo app: `./gradlew :phone:assembleDemo`. It installs beside the real one with made-up sessions and no internet access. Never put fake sessions into the real app, because they would upload to the archive.
 - Keep pure logic separate from Android/framework code so it can be unit-tested on the JVM (see `NightReport.kt` vs `HealthReader.kt`).
 - When reviewing, rank findings by severity and say what would actually break; skip style nits unless asked.

@@ -40,6 +40,14 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // The same app filled with made-up sessions, for judging the design. Its own ID puts it
+        // beside the real app with separate data, and its manifest takes away internet access,
+        // so nothing fake can reach the real history or the server. See src/demo.
+        create("demo") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".demo"
+            matchingFallbacks += "release"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

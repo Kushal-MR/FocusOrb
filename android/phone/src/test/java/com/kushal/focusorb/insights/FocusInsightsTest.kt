@@ -55,11 +55,16 @@ class FocusInsightsTest {
         }
         val changedLength = sessions[0].copy(plannedMinutes = 60)
         assertEquals(
-            result.stars.first().copy(tier = StarTier.EPIC),
+            result.stars.first().copy(tier = StarTier.EPIC, minutes = 60, flawless = true),
             focusInsights(listOf(changedLength), day, day.plusDays(1)).stars.single()
         )
     }
 
     private fun session(id: Long, minutes: Int, outcome: Outcome? = Outcome.COMPLETED, apps: Map<String, Int> = emptyMap()) =
         FocusSession(UUID(0, id), start.plusSeconds(id), 19_800, minutes, outcome, apps.values.sum(), apps)
+
+    @Test fun aFlawlessStarNeedsFortyMinutesAndNoDistractions() {
+        assertTrue(isFlawless(40, 0))
+        assertTrue(!isFlawless(39, 0) && !isFlawless(60, 1))
+    }
 }

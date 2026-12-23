@@ -13,9 +13,9 @@ class NightHeartRateTest {
     )
 
     @Test fun emptyOrOutsideReadingsHaveNoStats() {
-        val empty = NightHeartRate(emptyList(), null, null, 0)
-        assertEquals(empty, summarizeHeartRate(night, emptyList()))
-        assertEquals(empty, summarizeHeartRate(night, listOf(point(-1, 40.0), point(60, 45.0))))
+        val empty = HeartRateLine(emptyList(), null, null, 0)
+        assertEquals(empty, summarizeHeartRate(night.intervals, emptyList()))
+        assertEquals(empty, summarizeHeartRate(night.intervals, listOf(point(-1, 40.0), point(60, 45.0))))
     }
 
     @Test fun mergesDuplicateTimesBeforeStatsAndSplitsOnlyAtLongGapsOrWakeBreaks() {
@@ -23,7 +23,7 @@ class NightHeartRateTest {
             point(39, 65.0), point(34, 75.0), point(0, 57.0), point(10, 70.0),
             point(21, 72.0), point(0, 58.0), point(35, 15.0), point(60, 200.0), point(-1, 20.0)
         )
-        val result = summarizeHeartRate(night, readings)
+        val result = summarizeHeartRate(night.intervals, readings)
         assertEquals(
             listOf(
                 listOf(point(0, 57.5), point(10, 70.0)),

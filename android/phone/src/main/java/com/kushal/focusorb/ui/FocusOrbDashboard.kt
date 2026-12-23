@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,9 +30,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -46,17 +49,22 @@ import com.kushal.focusorb.R
 import com.kushal.focusorb.SessionHistoryStore
 import com.kushal.focusorb.SessionSignalHandler
 import com.kushal.focusorb.SessionStateStore
+import com.kushal.focusorb.WatchResults
 import com.kushal.focusorb.insights.FocusRepository
 import com.kushal.focusorb.insights.SleepDay
 import com.kushal.focusorb.insights.SleepRepository
 import com.kushal.focusorb.insights.SleepResult
 import com.kushal.focusorb.sync.db.SyncDatabase
+import com.kushal.focusorb.ui.orb.Galaxy
+import com.kushal.focusorb.ui.orb.GalaxyState
+import com.kushal.focusorb.ui.orb.touchesGalaxy
 import com.kushal.focusorb.ui.theme.Ink
 import com.kushal.focusorb.ui.theme.InkMuted
 import com.kushal.focusorb.ui.theme.Line
 import com.kushal.focusorb.ui.theme.Night
 import com.kushal.focusorb.ui.theme.NightSurface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -68,7 +76,7 @@ internal val TextSecondary = InkMuted
 internal val DividerColor = Line
 internal val OutlineColor = InkMuted
 
-private enum class Screen { TODAY, FOCUS, SETTINGS, PICKER }
+private enum class Screen { TODAY, GALAXY, SETTINGS, PICKER }
 
 /** How many days before today "your usual" looks at. */
 private const val USUAL_DAYS = 28L
@@ -105,6 +113,13 @@ fun FocusOrbDashboard() {
 
     val history by remember(context) { SessionHistoryStore.history(context) }.collectAsState(emptyList())
     var openSessionId by remember { mutableStateOf<Long?>(null) }
+
+    // Sessions that finished while the phone was out of the watch's reach.
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            withContext(Dispatchers.IO) { WatchResults.collect(context) }
+        }
+    }
 
     // Room can publish a start, pause or resume while this screen is already visible.
     val latest = history.firstOrNull()
@@ -161,28 +176,42 @@ fun FocusOrbDashboard() {
     val labelFor = { pkg: String -> installedByPackage[pkg]?.label ?: InstalledAppsRepository.labelFor(context, pkg) }
 
     var screen by rememberSaveable { mutableStateOf(Screen.TODAY) }
-    BackHandler(screen == Screen.FOCUS || screen == Screen.SETTINGS) { screen = Screen.TODAY }
+    BackHandler(screen == Screen.GALAXY || screen == Screen.SETTINGS) { screen = Screen.TODAY }
+    val galaxyList = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val galaxy = remember { GalaxyState() }
+    val hasSky = screen == Screen.TODAY || screen == Screen.GALAXY
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (screen == Screen.TODAY || screen == Screen.FOCUS) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
+            if (hasSky) {
+                // See-through, so the sky reaches the bottom of the screen.
+                NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
                     Tab("Today", R.drawable.ic_today, screen == Screen.TODAY) { screen = Screen.TODAY }
-                    Tab("Focus", R.drawable.ic_focus, screen == Screen.FOCUS) { screen = Screen.FOCUS }
+                    Tab("Galaxy", R.drawable.ic_focus, screen == Screen.GALAXY) {
+                        // Galaxy always opens on the sky. Tapping its tab again goes back up to it.
+                        val already = screen == Screen.GALAXY
+                        scope.launch { if (already) galaxyList.animateScrollToItem(0) else galaxyList.scrollToItem(0) }
+                        screen = Screen.GALAXY
+                    }
                 }
             }
         },
+        modifier = Modifier.touchesGalaxy(galaxy),
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
+        if (hasSky) Galaxy(galaxy, monthInsights?.stars, todayInsights?.stars, screen == Screen.GALAXY, live != null,
+            if (screen == Screen.GALAXY) "${count(monthInsights?.stars?.size ?: 0, "star")} this month" else skyDescription(todayInsights?.stars?.size))
         // The old screen leaves before the new one appears, so the two never blur together.
         AnimatedContent(screen, transitionSpec = { fadeIn(tween(210, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
             label = "screen") { shown ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (shown) {
                     Screen.TODAY -> TodayScreen(today, live, todayInsights, pastInsights?.let { usualMinutes(it.days) },
-                        sleep, setupStatus.isComplete, labelFor) { screen = Screen.SETTINGS }
-                    Screen.FOCUS -> FocusScreen(today, monthInsights, history, openSessionId, labelFor)
+                        sleep, setupStatus.isComplete, galaxy, labelFor) { screen = Screen.SETTINGS }
+                    Screen.GALAXY -> GalaxyScreen(today, monthInsights, history, openSessionId, galaxy, galaxyList, labelFor,
+                        { start, end -> sleepRepository.heartRate(start, end) })
                     Screen.SETTINGS -> SettingsScreen(setupStatus, openSessionId != null, blocked, installedByPackage,
                         ::setBlocked, onAddApps = { screen = Screen.PICKER }, onBack = { screen = Screen.TODAY })
                     Screen.PICKER -> AppPickerScreen(installedApps, blocked, ::setBlocked) { screen = Screen.SETTINGS }

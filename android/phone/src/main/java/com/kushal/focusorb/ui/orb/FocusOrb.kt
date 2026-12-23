@@ -34,7 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import com.kushal.focusorb.ui.theme.Coral
-import com.kushal.focusorb.ui.theme.OrbBlue
+import com.kushal.focusorb.ui.theme.OrbFrost
 import com.kushal.focusorb.ui.theme.OrbDeep
 import com.kushal.focusorb.ui.theme.Starlight
 
@@ -48,9 +48,10 @@ const val ORB_RADIUS_FRACTION = 0.62f
  *
  * @param fill How much of the session has passed, 0..1. The orb fills with light.
  * @param distractions Any increase while on screen makes the orb flinch once.
+ * @param galaxy Tells the orb how the finger moves it. Without it the orb stays in its place.
  */
 @Composable
-fun FocusOrb(state: OrbState, fill: Float, distractions: Int, modifier: Modifier = Modifier) {
+fun FocusOrb(state: OrbState, fill: Float, distractions: Int, modifier: Modifier = Modifier, galaxy: GalaxyState? = null) {
     val still = animationsOff()
     val energy by animateFloatAsState(
         when (state) { OrbState.FOCUSING -> 1f; OrbState.READY -> 0.35f; OrbState.PAUSED -> 0f },
@@ -69,11 +70,18 @@ fun FocusOrb(state: OrbState, fill: Float, distractions: Int, modifier: Modifier
         }
     }
 
+    // Moves the finished picture, so the space the orb takes up on the page never changes.
+    val moved = modifier.graphicsLayer {
+        galaxy?.takeIf { it.orbStep >= 0 }?.let {
+            translationX = it.orbMotion.x * it.orbRadius
+            translationY = it.orbMotion.y * it.orbRadius
+        }
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         // Only here: older phones draw a still orb, and the frame loop would drain their battery.
-        ShaderOrb(orbTime(state, still), { level }, { energy }, { alarm.value }, modifier)
+        ShaderOrb(orbTime(state, still), { level }, { energy }, { alarm.value }, galaxy, moved)
     } else {
-        DrawnOrb({ level }, { energy }, { alarm.value }, modifier)
+        DrawnOrb({ level }, { energy }, { alarm.value }, moved)
     }
 }
 
@@ -117,10 +125,11 @@ private fun orbTime(state: OrbState, still: Boolean): State<Float> {
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun ShaderOrb(time: State<Float>, fill: () -> Float, energy: () -> Float, alarm: () -> Float, modifier: Modifier) {
+private fun ShaderOrb(time: State<Float>, fill: () -> Float, energy: () -> Float, alarm: () -> Float,
+    galaxy: GalaxyState?, modifier: Modifier) {
     val shader = remember { RuntimeShader(ORB_SHADER) }
-    // Its own layer, so a new orb frame doesn't redraw the sky behind it.
-    Spacer(modifier.graphicsLayer().drawWithCache {
+    // [modifier] already is its own layer, so a new orb frame doesn't redraw the sky behind it.
+    Spacer(modifier.drawWithCache {
         shader.setFloatUniform("size", size.width, size.height)
         val brush = ShaderBrush(shader)
         onDrawBehind {
@@ -130,6 +139,10 @@ private fun ShaderOrb(time: State<Float>, fill: () -> Float, energy: () -> Float
             shader.setFloatUniform("fill", fill())
             shader.setFloatUniform("energy", energy())
             shader.setFloatUniform("alarm", alarm())
+            val motion = galaxy?.takeIf { it.orbStep >= 0 }?.orbMotion
+            shader.setFloatUniform("slosh", motion?.sloshX ?: 0f, motion?.sloshY ?: 0f)
+            shader.setFloatUniform("churn", motion?.churn ?: 0f)
+            shader.setFloatUniform("oval", motion?.ovalX ?: 0f, motion?.ovalY ?: 0f)
             drawRect(brush)
         }
     })
@@ -141,11 +154,11 @@ private fun DrawnOrb(fill: () -> Float, energy: () -> Float, alarm: () -> Float,
     Canvas(modifier) {
         val outer = size.minDimension / 2
         val radius = outer * ORB_RADIUS_FRACTION
-        val glow = lerp(OrbBlue, Coral, alarm())
+        val glow = lerp(OrbFrost, Coral, alarm())
         drawCircle(Brush.radialGradient(
             0.55f to glow.copy(alpha = 0.18f + 0.35f * energy()), 1f to Color.Transparent,
             center = center, radius = outer), outer)
-        drawCircle(Brush.radialGradient(listOf(lerp(OrbBlue, Coral, alarm() * 0.6f), OrbDeep),
+        drawCircle(Brush.radialGradient(listOf(lerp(OrbFrost, Coral, alarm() * 0.6f), OrbDeep),
             center = center - Offset(radius * 0.3f, radius * 0.4f), radius = radius * 1.6f), radius)
         if (fill() > 0f) {
             val ball = Path().apply { addOval(Rect(center, radius)) }
