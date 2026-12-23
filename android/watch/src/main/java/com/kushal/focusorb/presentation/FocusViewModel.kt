@@ -2,6 +2,7 @@ package com.kushal.focusorb.presentation
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -142,18 +143,18 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
             plannedMinutes = _uiState.value.currentDuration.minutes
         )
         Log.d(TAG, "Session $id started (${_uiState.value.timeRemainingMs / 1000}s remaining)")
-        viewModelScope.launch {
-            PhoneBridgeManager.sendSessionStarted(getApplication(), payload)
-        }
+        PhoneBridgeManager.launch { sendSessionStarted(getApplication(), payload) }
         
         timerJob = viewModelScope.launch {
             val startState = _uiState.value
-            val endTime = System.currentTimeMillis() + startState.timeRemainingMs
+            // Time since boot, not the clock on the wall: that one jumps when the watch syncs
+            // its time or changes time zone, and the session would grow or shrink with it.
+            val endTime = SystemClock.elapsedRealtime() + startState.timeRemainingMs
             var nextPulseThreshold = firstPulseThresholdMs(startState.currentDuration.ms - startState.timeRemainingMs)
             
             while (_uiState.value.timeRemainingMs > 0) {
                 kotlinx.coroutines.delay(1000)
-                val remaining = kotlin.math.max(0L, endTime - System.currentTimeMillis())
+                val remaining = kotlin.math.max(0L, endTime - SystemClock.elapsedRealtime())
                 _uiState.update { 
                     it.copy(timeRemainingMs = remaining)
                 }
@@ -170,10 +171,12 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
                 saveStars(newStars)
                 
                 _uiState.update { it.copy(sessionState = SessionState.COMPLETED, timeRemainingMs = 0, earnedStars = newStars) }
-                _timerEvent.send(TimerEvent.COMPLETED)
 
-                // Signal the phone to stop monitoring — session completed successfully
-                endPhoneSession(SessionMessage.Outcome.COMPLETED)
+                // Before the celebration, which waits until the screen is there to show it.
+                // A sleeping watch can notice the end late, so report when it was really due.
+                val late = SystemClock.elapsedRealtime() - endTime
+                endPhoneSession(SessionMessage.Outcome.COMPLETED, System.currentTimeMillis() - late)
+                _timerEvent.send(TimerEvent.COMPLETED)
             }
         }
     }
@@ -190,10 +193,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Applies one hit. Returns false, and changes nothing, unless a session is
      * running: a distraction message still in flight after a pause or cancel
-     * must not cost the orb anything.
+     * must not cost the orb anything. Nor may one from the session before.
      */
-    fun takeDamage(): Boolean {
+    fun takeDamage(signal: ByteArray): Boolean {
         if (_uiState.value.sessionState != SessionState.RUNNING) return false
+        if (!SessionMessage.isForSession(signal, sessionId)) return false
         
         val newHealth = _uiState.value.orbHealth - 1
         if (newHealth <= 0) {
@@ -232,18 +236,27 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
      * Tells the phone the session has stopped, and why. Every outcome except
      * a pause closes the session out, so the next start gets a fresh ID.
      */
-    private fun endPhoneSession(outcome: SessionMessage.Outcome) {
+    private fun endPhoneSession(outcome: SessionMessage.Outcome, endedAt: Long = System.currentTimeMillis()) {
         val id = sessionId ?: return
         if (outcome != SessionMessage.Outcome.PAUSED) sessionId = null
         val payload = SessionMessage.ended(id, outcome)
         Log.d(TAG, "Session $id ended: $outcome")
-        viewModelScope.launch {
-            PhoneBridgeManager.sendSessionEnded(getApplication(), payload)
+        val minutes = _uiState.value.currentDuration.minutes
+        PhoneBridgeManager.launch {
+            // The message is quick but gets lost when the phone is out of reach. The result is kept.
+            if (outcome != SessionMessage.Outcome.PAUSED) {
+                saveResult(getApplication(), id, SessionMessage.result(id, outcome, minutes, maxOf(id, endedAt)))
+            }
+            sendSessionEnded(getApplication(), payload)
         }
     }
 
+    /** The screen is gone for good, and the timer with it. Without this the phone would keep
+     * watching your apps until the planned end. Does nothing when no session is open. */
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
+        endPhoneSession(SessionMessage.Outcome.CANCELLED)
+        OngoingActivityManager.stopOngoingActivity(getApplication())
     }
 }

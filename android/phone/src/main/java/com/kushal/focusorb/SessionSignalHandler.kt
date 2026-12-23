@@ -50,6 +50,13 @@ object SessionSignalHandler {
         SessionStateStore.endSession(context)
     }
 
+    /** Records first, then stands the shield down, so a crash in between loses nothing. */
+    @Synchronized
+    fun onResult(context: Context, result: SessionMessage.Result) {
+        SessionHistoryStore.onResult(context, result)
+        if (result.sessionId == SessionStateStore.currentSessionId(context)) SessionStateStore.endSession(context)
+    }
+
     /**
      * Closes the history entry. A pause leaves it open — the session isn't
      * over, and resuming continues the same entry. An empty payload from an

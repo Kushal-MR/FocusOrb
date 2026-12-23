@@ -144,7 +144,7 @@ fun FocusOrbApp(isAmbient: Boolean = false, viewModel: FocusViewModel = viewMode
     androidx.compose.runtime.DisposableEffect(context) {
         val receiver = DistractionMessageReceiver(
             context = context,
-            onDistractionCaught = { viewModel.takeDamage() }
+            onDistractionCaught = viewModel::takeDamage
         )
         receiver.register()
         onDispose { receiver.unregister() }

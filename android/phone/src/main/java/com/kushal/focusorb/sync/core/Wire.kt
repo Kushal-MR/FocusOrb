@@ -11,6 +11,8 @@ fun sessionUuid(id: Long): String = UUID.nameUUIDFromBytes("focusorb:watch-sessi
 
 enum class Outcome { COMPLETED, SHATTERED, CANCELLED, EXPIRED, UNFINISHED;
     val wire: String get() = name.lowercase()
+    /** The phone lost contact with the watch and could only assume how the session ended. */
+    val isGuess: Boolean get() = this == EXPIRED || this == UNFINISHED
 }
 
 fun obj(vararg fields: Pair<String, Any?>) = JSONObject().apply {

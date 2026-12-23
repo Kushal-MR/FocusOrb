@@ -29,7 +29,7 @@ import com.google.android.gms.wearable.Wearable
  */
 class DistractionMessageReceiver(
     private val context: Context,
-    private val onDistractionCaught: () -> Boolean
+    private val onDistractionCaught: (ByteArray) -> Boolean
 ) : MessageClient.OnMessageReceivedListener {
 
     companion object {
@@ -60,7 +60,7 @@ class DistractionMessageReceiver(
         // ── 1. Orb damage callback ───────────────────────────────────────
         // A late signal from a paused or cancelled session does no damage,
         // so it must not wake the screen or buzz the wrist either.
-        if (!onDistractionCaught()) {
+        if (!onDistractionCaught(messageEvent.data)) {
             Log.d(TAG, "No session running — late signal ignored.")
             return
         }

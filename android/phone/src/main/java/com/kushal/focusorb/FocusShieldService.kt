@@ -131,7 +131,7 @@ class FocusShieldService : Service() {
                     } else {
                         Log.d(TAG, "POISON TICK: still in $foreground")
                     }
-                    launch { WatchBridgeManager.sendDistractionSignal(this@FocusShieldService) }
+                    launch { WatchBridgeManager.sendDistractionSignal(this@FocusShieldService, sessionId) }
                 }
             } else {
                 lastHitAt = null

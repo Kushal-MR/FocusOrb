@@ -28,7 +28,11 @@ object SessionHistoryStore {
         /** Distraction count per package, for "most distracting app". */
         val perApp: Map<String, Int>,
         /** When the watch paused it, or null while running. */
-        val pausedAt: Long?
+        val pausedAt: Long?,
+        /** When it ended, or null while it is open. */
+        val endedAt: Long? = null,
+        /** The time zone it was started in. */
+        val offsetSeconds: Int = 0
     ) {
         val paused: Boolean get() = pausedAt != null
         val topApp: String? get() = perApp.maxByOrNull { it.value }?.key
@@ -42,7 +46,7 @@ object SessionHistoryStore {
         rows.map { row ->
             val apps = JSONObject(row.apps)
             Entry(row.startedAt, row.minutes, row.outcome?.let(Outcome::valueOf), row.hits,
-                apps.keys().asSequence().associateWith { apps.getInt(it) }, row.pause)
+                apps.keys().asSequence().associateWith { apps.getInt(it) }, row.pause, row.endedAt, row.offset)
         }
     }
 
@@ -97,6 +101,30 @@ object SessionHistoryStore {
         val box = box(context)
         val queued = box.transaction { box.dao.session(sessionId)?.let { close(box, it, outcome, end) } ?: false }
         if (queued) SyncWork.send(context)
+    }
+
+    /** The watch's own word on how a session ended. It may arrive hours later, for a session the
+     * phone closed with a guess, or never heard of because it was out of reach all along. */
+    fun onResult(context: Context, result: SessionMessage.Result) {
+        val box = box(context)
+        val outcome = when (result.outcome) {
+            SessionMessage.Outcome.COMPLETED -> Outcome.COMPLETED
+            SessionMessage.Outcome.SHATTERED -> Outcome.SHATTERED
+            else -> Outcome.CANCELLED
+        }
+        val queued = box.transaction {
+            val offset = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(result.sessionId)).totalSeconds
+            toSettle(box.dao.session(result.sessionId), result, offset)?.let { close(box, it, outcome, result.endedAt) } ?: false
+        }
+        if (queued) SyncWork.send(context)
+    }
+
+    /** The row to close with the watch's outcome, or null when the real outcome is already known. */
+    internal fun toSettle(row: Session?, result: SessionMessage.Result, offset: Int): Session? = when {
+        row == null -> Session(sessionUuid(result.sessionId), result.sessionId, offset, result.plannedMinutes)
+        row.endedAt == null -> row
+        row.outcome?.let(Outcome::valueOf)?.isGuess == true -> row.copy(endedAt = null, outcome = null)
+        else -> null
     }
 
     internal fun close(box: Outbox, row: Session, outcome: Outcome, end: Long): Boolean {

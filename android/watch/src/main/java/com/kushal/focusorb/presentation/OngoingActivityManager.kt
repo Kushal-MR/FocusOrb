@@ -41,9 +41,13 @@ object OngoingActivityManager {
             notificationManager.createNotificationChannel(channel)
         }
 
-        // 2. Create the Intent that brings our app back to the foreground
+        // 2. Create the Intent that brings our app back to the foreground.
+        // It must reuse the open screen: the timer lives there, so starting
+        // a new one (CLEAR_TASK) would throw the running session away.
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

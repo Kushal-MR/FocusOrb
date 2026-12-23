@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class SyncApplication : Application() {
+open class SyncApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         SyncWork.schedule(this)

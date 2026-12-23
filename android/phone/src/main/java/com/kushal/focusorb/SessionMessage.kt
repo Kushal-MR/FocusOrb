@@ -55,6 +55,23 @@ object SessionMessage {
         return started.takeIf { it.sessionId > 0 && it.plannedMinutes in 1..MAX_MINUTES }
     }
 
+    /** How a session really ended, delivered even if the phone was out of reach at the time. */
+    data class Result(val sessionId: Long, val outcome: Outcome, val plannedMinutes: Int, val endedAt: Long)
+
+    /** Null for anything damaged or impossible. The server would refuse a time in the future. */
+    fun decodeResult(bytes: ByteArray, now: Long): Result? {
+        if (bytes.size < 21) return null
+        val buffer = ByteBuffer.wrap(bytes)
+        val sessionId = buffer.getLong()
+        val outcome = Outcome.fromCode(buffer.get())?.takeIf { it != Outcome.PAUSED } ?: return null
+        val result = Result(sessionId, outcome, buffer.getInt(), buffer.getLong())
+        return result.takeIf {
+            sessionId > 0 && it.plannedMinutes in 1..MAX_MINUTES && it.endedAt in sessionId..(now + CLOCK_SLACK_MS)
+        }
+    }
+
+    fun distraction(sessionId: Long): ByteArray = ByteBuffer.allocate(8).putLong(sessionId).array()
+
     fun decodeEnded(bytes: ByteArray): Ended? {
         if (bytes.size < 9) return null
         val buffer = ByteBuffer.wrap(bytes)

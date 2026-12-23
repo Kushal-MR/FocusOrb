@@ -17,6 +17,14 @@ import java.nio.ByteBuffer
  * "/session_ended" — 9 bytes:
  *   sessionId (Long)
  *   outcome (Byte)        one of [Outcome]
+ *
+ * "/session_result/<sessionId>" — 21 bytes, a synced data item instead of a message:
+ *   sessionId (Long), outcome (Byte), plannedMinutes (Int), endedAt (Long, epoch ms)
+ *   Messages are lost when the phone is out of reach. A data item waits on the watch
+ *   and arrives later. The phone deletes it once the session is saved.
+ *
+ * "/distraction_triggered", phone to watch — 8 bytes: sessionId (Long).
+ *   Empty from phone builds before 1.1.
  */
 object SessionMessage {
 
@@ -36,4 +44,17 @@ object SessionMessage {
             .putLong(sessionId)
             .put(outcome.code)
             .array()
+
+    fun result(sessionId: Long, outcome: Outcome, plannedMinutes: Int, endedAt: Long): ByteArray =
+        ByteBuffer.allocate(21)
+            .putLong(sessionId)
+            .put(outcome.code)
+            .putInt(plannedMinutes)
+            .putLong(endedAt)
+            .array()
+
+    /** Whether a distraction signal is about the session running now. A signal can arrive late,
+     * after the next session has begun. An old phone build sends no ID, so it gets the benefit of the doubt. */
+    fun isForSession(payload: ByteArray, sessionId: Long?): Boolean =
+        payload.size < 8 || ByteBuffer.wrap(payload).getLong() == sessionId
 }

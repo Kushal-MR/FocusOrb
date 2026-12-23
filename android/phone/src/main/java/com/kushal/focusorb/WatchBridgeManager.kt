@@ -16,8 +16,8 @@ import kotlinx.coroutines.withContext
  *
  * Protocol:
  *  - Path:    "/distraction_triggered"
- *  - Payload: Empty ByteArray (the watch only needs to know *that* it happened,
- *             not *what* app was opened — keeps latency in the low milliseconds).
+ *  - Payload: the session ID, so a signal that arrives late can't damage the next
+ *             session. Never which app was opened: the watch doesn't need to know.
  */
 object WatchBridgeManager {
 
@@ -33,9 +33,10 @@ object WatchBridgeManager {
      * This function is **coroutine-safe** and performs all I/O on [Dispatchers.IO].
      * It will never throw to the caller — all failures are caught and logged.
      *
+     * @param sessionId  The session the distraction belongs to.
      * @param context  Any valid Android [Context] (Application, Service, Activity).
      */
-    suspend fun sendDistractionSignal(context: Context) {
+    suspend fun sendDistractionSignal(context: Context, sessionId: Long) {
         withContext(Dispatchers.IO) {
             try {
                 // ── Phase 1: Node Discovery ──────────────────────────────
@@ -53,9 +54,7 @@ object WatchBridgeManager {
                 Log.d(TAG, "Discovered ${nodes.size} node(s). Firing distraction signal...")
 
                 // ── Phase 2: Broadcast ───────────────────────────────────
-                // Fire an empty-payload message to every connected node.
-                // Empty ByteArray keeps the BT packet minimal for
-                // sub-millisecond transmission latency.
+                // Tell every connected node which session was interrupted.
                 val messageClient = Wearable.getMessageClient(context)
 
                 for (node in nodes) {
@@ -64,7 +63,7 @@ object WatchBridgeManager {
                             .sendMessage(
                                 node.id,
                                 PATH_DISTRACTION_TRIGGERED,
-                                ByteArray(0)
+                                SessionMessage.distraction(sessionId)
                             )
                             .await()
 
