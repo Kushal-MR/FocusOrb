@@ -19,24 +19,27 @@ The owner is a 2nd-year CSE student building this to **learn** (Spring Boot, SQL
 | `android/phone` | Phone app (Kotlin, Compose M3): focus shield; Health Connect sync, NFC and upload queue go HERE | |
 | `android/spike-healthconnect` | Milestone 0 throwaway spike, applicationId `com.kushal.focusorb.spike` | `./gradlew :spike-healthconnect:testDebugUnitTest` |
 | `backend/` | Spring Boot, Java, Postgres, Flyway — schema V1 + ingestion API done | `cd backend && ./gradlew test` (needs Docker) |
-| `dashboard/`, `ml/` | not started | |
+| `dashboard/` | One plain web page served by the backend. Kept as a backup view; no more work planned. Graphs go in the phone app (`docs/design-plan.md`) | |
+| `ml/` | dataset notes only | |
+| `testdata/` | Example nights that both the backend and phone tests must agree on | |
 | `docs/architecture.md` | data flow + design decisions — **read before proposing designs** | |
 | `tools/apply_icons.py` | regenerates launcher icons | |
 
 ## Decisions already made (don't relitigate without a strong reason)
 - **One phone app.** Wearable Data Layer needs the same applicationId (`com.kushal.focusorb`) + signing key on watch and phone, so new phone features go in `android/phone`, never a second app.
 - **Backend:** Java Spring Boot, PostgreSQL on a home Linux laptop (systemd, no Docker there; Docker for dev/tests), off most of the time, reached from the phone over Tailscale. Data access with `JdbcClient` + handwritten SQL (not JPA). Flyway migrations. Testcontainers tests. GitHub Actions CI.
-- **Idempotency:** NFC taps and focus sessions are immutable events with client UUIDs + `ON CONFLICT DO NOTHING`. Focus sessions are uploaded only once finished. Health Connect records are mutable/deletable → key on HC `metadata.id`, **upsert only if newer** (`lastModifiedTime`), soft delete.
+- **Idempotency:** NFC taps and focus sessions are immutable events with client UUIDs + `ON CONFLICT DO NOTHING`. Focus sessions are uploaded only once finished. Health Connect records are mutable/deletable → key on HC `metadata.id`, **upsert only if newer** (`lastModifiedTime`), soft delete. A deleted record comes back only as a version newer than its deletion, because OHealth reuses IDs.
 - **Raw vs derived:** raw tables written only by ingestion; cleaned/merged nights, nap separation and ML predictions (with `model_version`) live in recomputable derived tables.
 - **Time:** store `timestamptz` + the source zone offset; "which night" is decided in local time.
 - **Offline-first phone:** Room queue → WorkManager upload with backoff; Health Connect changes tokens expire (~30 days) → recover by re-reading a window.
 - **ML honesty:** train on a public PSG dataset (Walch et al.) with HR resampled to 2 min, no motion; leave-one-subject-out CV; OHealth's on-screen stages are agreement, not ground truth.
+- **Graphs live in the phone app and must work with the server off.** Sleep and heart rate come from Health Connect on the phone, focus sessions from Room.
 
 ## Known data facts
 OHealth writes: sleep sessions (start/end only, **no stages**), heart rate every ~2 min (~700/day, ~240/night), daily resting HR. One night can split into several sessions; naps are separate sessions.
 
-## Roadmap (strict order)
-0. Health Connect spike (DONE — see docs/spike-results.md) → 1. backend skeleton → 2. ingestion API + idempotency tests + CI → 3. phone sync + minimal dashboard → 4. NFC → 5. dashboard → 6. ML → 7. optional watch extras.
+## Roadmap
+See `docs/roadmap.md` for what is done, what is next and in which order. Read `docs/security.md` before changing anything about tokens, uploads, backups or the deploy scripts.
 
 ## Rules for agents
 - **Never run git commit/push or add any AI co-author / "Generated with" lines.** The owner makes all commits under his own account.
