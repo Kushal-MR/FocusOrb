@@ -6,7 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -43,7 +43,7 @@ fun RollingCounter(text: String, spoken: String, style: TextStyle, color: Color,
                     val tensOfSeconds = text.getOrNull(index - 1) == ':'
                     DigitWheel(char.digitToInt(), if (tensOfSeconds) 6 else 10, style, color)
                 } else {
-                    Text(char.toString(), style = style, color = color)
+                    BasicText(char.toString(), style = style.copy(color = color))
                 }
             }
         }

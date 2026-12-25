@@ -1,8 +1,12 @@
 package com.kushal.focusorb.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -12,14 +16,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kushal.focusorb.InstalledApp
 import com.kushal.focusorb.InstalledAppsRepository
 import com.kushal.focusorb.R
+import com.kushal.focusorb.ui.orb.OrbPicture
+import com.kushal.focusorb.ui.theme.LocalLook
+import com.kushal.focusorb.ui.theme.Look
+import com.kushal.focusorb.ui.theme.LookChoice
 
 private class AppRow(val packageName: String, val label: String, val icon: ImageBitmap?)
 
@@ -56,6 +67,10 @@ internal fun SettingsScreen(
             Box(Modifier.padding(horizontal = 24.dp)) { SetupSection(setup, context, sessionActive) }
         }
         item {
+            SectionTitle("Theme")
+            ThemeChoice()
+        }
+        item {
             Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f)) { SectionTitle("Blocked apps") }
                 TextButton(onAddApps) { Text("Add apps") }
@@ -71,6 +86,25 @@ internal fun SettingsScreen(
         item {
             SectionTitle("Sync")
             Box(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) { SyncSection() }
+        }
+    }
+}
+
+@Composable
+private fun ThemeChoice() {
+    val context = LocalContext.current
+    val chosen = LocalLook.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).selectableGroup()) {
+        for (look in Look.entries) Column(
+            Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                .background(if (look == chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                .selectable(look == chosen, role = Role.RadioButton) { LookChoice.set(context, look) }
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            OrbPicture(look, Modifier.size(72.dp))
+            Text(look.title, style = MaterialTheme.typography.bodyMedium,
+                color = if (look == chosen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -2,9 +2,6 @@ package com.kushal.focusorb.presentation
 
 import android.content.Context
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
@@ -20,8 +17,8 @@ import com.google.android.gms.wearable.Wearable
  *  1. Invokes the provided [onDistractionCaught] callback (typically
  *     wired to [FocusViewModel.takeDamage]) to deduct orb health. It
  *     returns false when no session is running, and the signal stops there.
- *  2. Wakes the screen and fires an aggressive double-pulse haptic penalty
- *     so the user physically feels the consequence of their distraction.
+ *     The view model also makes the wrist feel it (see Feel.kt).
+ *  2. Wakes the screen.
  *
  * Lifecycle:
  *  - Call [register] in onResume / DisposableEffect setup.
@@ -67,9 +64,6 @@ class DistractionMessageReceiver(
 
         // ── 2. Force screen wake up from ambient ──────────────────────────
         wakeUpScreen()
-
-        // ── 3. Haptic penalty — aggressive double pulse ──────────────────
-        fireHapticPenalty()
     }
 
     private fun wakeUpScreen() {
@@ -81,37 +75,6 @@ class DistractionMessageReceiver(
                 @Suppress("DEPRECATION")
                 activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
             }
-        }
-    }
-
-    // ── Haptic engine ────────────────────────────────────────────────────
-
-    /**
-     * Fires a distinct, aggressive double-pulse vibration pattern:
-     *   0ms delay → 150ms heavy buzz → 100ms pause → 150ms heavy buzz
-     *
-     * Uses [VibratorManager] on API 31+ and falls back to the legacy
-     * [Vibrator] service on older devices.
-     */
-    private fun fireHapticPenalty() {
-        val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-            manager.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // Double heavy pulse: delay, buzz, pause, buzz
-            val timings   = longArrayOf(0, 150, 100, 150)
-            val amplitudes = intArrayOf(0, 255,   0, 255)
-            vibrator.vibrate(
-                VibrationEffect.createWaveform(timings, amplitudes, -1)
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            vibrator.vibrate(longArrayOf(0, 150, 100, 150), -1)
         }
     }
 }

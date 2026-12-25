@@ -34,6 +34,12 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // For judging the design: beside the real app, with its own stars. See src/demo.
+        create("demo") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".demo"
+            matchingFallbacks += "release"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -46,6 +52,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(libs.play.services.wearable)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
     implementation(platform(libs.compose.bom))

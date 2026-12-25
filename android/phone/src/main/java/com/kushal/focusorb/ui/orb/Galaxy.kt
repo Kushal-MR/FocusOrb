@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,6 +40,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kushal.focusorb.insights.FocusStar
 import com.kushal.focusorb.insights.StarTier
+import com.kushal.focusorb.ui.theme.LocalLook
+import com.kushal.focusorb.ui.theme.Look
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -55,8 +58,8 @@ private val RAYS = floatArrayOf(0.10f, 0.16f, 0.24f, 0.36f)
 private val LIGHT = floatArrayOf(0.62f, 0.75f, 0.88f, 1f)
 /** How much of a session star's cell is drawn. Past this its light is too faint to see. */
 private const val STAR_REACH = 0.7f
-/** Half the side of a live star's square, in dp, for each length of session. */
-private val SIZE = floatArrayOf(25f, 35f, 48f, 68f)
+/** Half the side of a live star's square, in dp, for each length of session. Its outer part is only faint light. */
+private val SIZE = floatArrayOf(40f, 56f, 78f, 112f)
 
 /** How big this length's star is next to the biggest one, so it has the same proportions wherever it is shown. */
 internal val StarTier.scale get() = SIZE[ordinal] / SIZE.last()
@@ -107,7 +110,6 @@ class GalaxyState {
     private val dustShown get() = galaxy * (1f - smooth(0.15f, 0.5f, lift))
     private val dustPoints = Array(DUST_GROUPS) { FloatArray(0) }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFDBEDF2.toInt()
         strokeCap = Paint.Cap.ROUND
         xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     }
@@ -269,6 +271,7 @@ class GalaxyState {
     /** @param calmAt Where Today's large text is, in pixels from the top. */
     internal fun draw(scope: DrawScope, pictures: StarPictures, calmAt: Float, calmHeight: Float) = scope.drawIntoCanvas { c ->
         val canvas = c.nativeCanvas
+        val look = pictures.look
         val w = scope.size.width
         val h = scope.size.height
         val today = 1f - galaxy
@@ -302,10 +305,11 @@ class GalaxyState {
                 val x = t * w
                 val y = bandY(t) * h - scroll()
                 box.set(x - r, y - r, x + r, y + r)
-                canvas.drawBitmap(pictures.haze, null, box, paint)
+                canvas.drawBitmap(pictures.haze[i % pictures.haze.size], null, box, paint)
             }
             for ((group, points) in dustPoints.withIndex()) {
                 ink.strokeWidth = (if (group == 0) 1.6f else 0.7f + 0.06f * group) * dp
+                ink.color = look.dust[group % look.dust.size].toArgb()
                 ink.alpha = (dustShown * calm * (0.4f + 0.2f * sin(time * 0.8f + group * 1.3f)) * 255).toInt()
                 canvas.save()
                 canvas.translate(0f, -late)
@@ -324,7 +328,7 @@ class GalaxyState {
                 val half = SIZE[star.tier.ordinal] * dp * crowd * (0.3f + 0.7f * star.birth) *
                     (1f + 0.015f * sin(time * 0.7f + star.phase * 4))
                 val y = star.at.y - late + (if (star.todayPlace != null) moved else 0f)
-                if (y > -half && y < h + half) StarPainter.draw(canvas, star.at.x, y, half, star.seed, star.tier, star.flawless,
+                if (y > -half && y < h + half) StarPainter.draw(canvas, look, star.at.x, y, half, star.seed, star.tier.ordinal, star.flawless,
                     time + star.phase * 9, star.light, (star.vx / h * 2.2f).coerceIn(-0.5f, 0.5f), (star.vy / h * 2.2f).coerceIn(-0.5f, 0.5f))
                 continue
             }
@@ -343,21 +347,41 @@ class GalaxyState {
     }
 }
 
+/** How bright a star is at a given distance: GLOW / distance, in cells. */
+internal const val GLOW = 0.0135f
+
+/** Brightness of a background star's picture at [d], where 1 is its edge. */
+internal fun fieldGlow(d: Float) = (GLOW / FIELD_REACH / d.coerceAtLeast(0.001f)).coerceAtMost(1f) * (1f - smooth(0.2f, 1f, d))
+
+/** Brightness of a session's star at x, y, where its cell reaches 1 in every direction. */
+internal fun sessionGlow(x: Float, y: Float, rays: Float): Float {
+    val d = hypot(x, y)
+    if (d >= 1f) return 0f
+    val glow = GLOW / d.coerceAtLeast(0.001f) * (1f - smooth(0.2f, 1f, d))
+    val qx = (x - y) * 0.7071f
+    val qy = (x + y) * 0.7071f
+    // Four long rays, and four short ones between them.
+    val long = smooth(0f, 1f, 1f - abs(x * y) * 900f) * exp(-d * 7f)
+    val short = smooth(0f, 1f, 1f - abs(qx * qy) * 1500f) * 0.35f * exp(-d * 13f)
+    return glow + (long + short) * rays * 2.2f + 1.6f * exp(-(d / 0.021f) * (d / 0.021f))
+}
+
 /** The glow of each kind of star, painted once. Every frame then only copies them. */
-internal class StarPictures(screenHeight: Int) {
+internal class StarPictures(screenHeight: Int, val look: Look) {
     val sessions = Array(StarTier.entries.size) { tier ->
         val radius = (STAR_REACH * screenHeight / ZOOM[tier]).toInt().coerceIn(8, 700)
-        paint(radius * 2, light(radius * 2) { x, y -> sessionGlow(x * STAR_REACH, y * STAR_REACH, RAYS[tier]) * LIGHT[tier] }, 0xEDFBFF)
+        paint(radius * 2, light(radius * 2) { x, y -> sessionGlow(x * STAR_REACH, y * STAR_REACH, RAYS[tier]) * LIGHT[tier] },
+            if (look.vivid) look.stars[tier].toArgb() else 0xEDFBFF)
     }
 
     /** A soft patch of light for the band of stardust. */
-    val haze = paint(256, light(256) { x, y -> smooth(0f, 1f, 1f - hypot(x, y)) }, 0xB3C9D4)
+    val haze = light(256) { x, y -> smooth(0f, 1f, 1f - hypot(x, y)) }.let { light -> look.haze.map { paint(256, light, it.toArgb()) } }
 
     // One size for each halving. Shrinking a large picture a lot would lose its tiny bright middle.
     private val field = Array(SIZES) { step ->
         val side = 8 shl step
         val light = light(side) { x, y -> fieldGlow(hypot(x, y)) }
-        Array(TINTS.size) { paint(side, light, TINTS[it]) }
+        Array(look.field.size) { paint(side, light, look.field[it].toArgb()) }
     }
 
     fun field(radius: Float, tint: Int): Bitmap {
@@ -389,14 +413,13 @@ internal class StarPictures(screenHeight: Int) {
             val value = light[(if (y < half) half - 1 - y else y - half) * half + if (x < half) half - 1 - x else x - half]
             // Rounding up or down at random hides the rings a faint glow would otherwise show.
             val alpha = if (value < 0.02f) 0 else (value + random.nextFloat()).toInt().coerceAtMost(255)
-            (alpha shl 24) or colour
+            (alpha shl 24) or (colour and 0xFFFFFF)
         }
         return Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888)
     }
 
     private companion object {
         const val SIZES = 7
-        val TINTS = intArrayOf(0xFFFFFF, 0xDBEDF2, 0xB3C9D4)
     }
 }
 
@@ -421,6 +444,7 @@ fun Modifier.touchesGalaxy(state: GalaxyState) = pointerInput(state) {
 @Composable
 fun Galaxy(state: GalaxyState, month: List<FocusStar>?, today: List<FocusStar>?, inGalaxy: Boolean, focusing: Boolean,
     description: String, modifier: Modifier = Modifier) {
+    val look = LocalLook.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val still = animationsOff()
@@ -436,8 +460,8 @@ fun Galaxy(state: GalaxyState, month: List<FocusStar>?, today: List<FocusStar>?,
         state.orbHomeY = it.y
     }
 
-    LaunchedEffect(size.height) {
-        if (size.height > 0) pictures = withContext(Dispatchers.Default) { StarPictures(size.height) }
+    LaunchedEffect(size.height, look) {
+        if (size.height > 0) pictures = withContext(Dispatchers.Default) { StarPictures(size.height, look) }
     }
     LaunchedEffect(month, today, size, orbHome) {
         if (month == null || today == null || size.height == 0) return@LaunchedEffect
@@ -451,7 +475,7 @@ fun Galaxy(state: GalaxyState, month: List<FocusStar>?, today: List<FocusStar>?,
             val text = with(density) { 125.dp.toPx() } / h
             // Beside the big number is fine, beside the sentence isn't: it is nearly as wide as the screen.
             val end = with(density) { 185.dp.toPx() } / h
-            placeStars(month, byDay = true) { _, _ -> true } to placeStars(today) { x, y ->
+            placeStars(month) { _, _ -> true } to placeStars(today) { x, y ->
                 val down = y - (orb?.y ?: 0f) / h
                 orb == null || (hypot((x - 0.5f) * aspect, down * 0.85f) > state.orbRadius / h + clear && down < end &&
                     (down < text || abs(x - 0.5f) > 0.36f))

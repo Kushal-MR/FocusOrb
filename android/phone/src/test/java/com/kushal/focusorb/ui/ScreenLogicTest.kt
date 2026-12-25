@@ -5,7 +5,6 @@ import com.kushal.focusorb.insights.FocusDay
 import com.kushal.focusorb.insights.NightRule
 import com.kushal.focusorb.insights.SleepSession
 import com.kushal.focusorb.sync.core.Outcome
-import com.kushal.focusorb.ui.orb.nearestTurn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -67,15 +66,6 @@ class ScreenLogicTest {
         assertEquals("19:59", clock(20 * minute - 1000))
         assertEquals("00:01", clock(1))
         assertEquals("00:00", clock(0))
-    }
-
-    @Test
-    fun wheelsTurnTheShortWay() {
-        assertEquals(-1f, nearestTurn(0f, 9, 10), 0f)
-        assertEquals(10f, nearestTurn(9f, 0, 10), 0f)
-        assertEquals(-1f, nearestTurn(0f, 5, 6), 0f)
-        assertEquals(-5f, nearestTurn(0f, 5, 10), 0f)
-        assertEquals(23f, nearestTurn(23f, 3, 10), 0f)
     }
 
     @Test

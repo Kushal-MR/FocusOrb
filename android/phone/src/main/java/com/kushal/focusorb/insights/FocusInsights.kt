@@ -1,8 +1,6 @@
 package com.kushal.focusorb.insights
 
 import com.kushal.focusorb.sync.core.Outcome
-import java.nio.ByteBuffer
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -22,9 +20,6 @@ data class FocusSession(
 }
 
 data class FocusDay(val date: LocalDate, val focusedMinutes: Int, val completedCount: Int, val distractions: Int)
-enum class StarTier { SMALL, MEDIUM, LARGE, EPIC }
-data class FocusStar(val sessionId: UUID, val tier: StarTier, val x: Double, val y: Double,
-    val minutes: Int = 0, val flawless: Boolean = false, val day: LocalDate? = null)
 data class AppDistractions(val packageName: String, val count: Int)
 
 data class FocusInsights(
@@ -59,22 +54,4 @@ fun focusInsights(sessions: List<FocusSession>, startDate: LocalDate, endDateExc
     return FocusInsights(days, finished.map(::star), finished, apps)
 }
 
-/** The reward for a long finished session without a single distraction. */
-fun isFlawless(minutes: Int, distractions: Int) = minutes >= 40 && distractions == 0
-
-fun starTier(minutes: Int) = when {
-    minutes >= 60 -> StarTier.EPIC
-    minutes >= 40 -> StarTier.LARGE
-    minutes >= 30 -> StarTier.MEDIUM
-    else -> StarTier.SMALL
-}
-
-private fun star(session: FocusSession): FocusStar {
-    // Hash the full UUID so both axes are spread even when UUIDs have similar prefixes.
-    val digest = MessageDigest.getInstance("SHA-256").digest(session.id.toString().toByteArray(Charsets.UTF_8))
-    val bytes = ByteBuffer.wrap(digest)
-    return FocusStar(session.id, starTier(session.plannedMinutes), unitCoordinate(bytes.int), unitCoordinate(bytes.int),
-        session.plannedMinutes, isFlawless(session.plannedMinutes, session.distractions), session.date)
-}
-
-private fun unitCoordinate(bits: Int): Double = (bits.toLong() and 0xffff_ffffL) / 4_294_967_296.0
+private fun star(session: FocusSession) = focusStar(session.id, session.plannedMinutes, session.distractions)

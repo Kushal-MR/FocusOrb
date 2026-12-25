@@ -1,7 +1,7 @@
 # Work by others
 
 ## React Bits: Galaxy
-The sky in the phone app (`GalaxyField.kt`) is adapted from the Galaxy background, and
+The sky in the phone and watch apps (`GalaxyField.kt`) is adapted from the Galaxy background, and
 `docs/design-preview/galaxy.html` contains its shader.
 
 - Source: https://reactbits.dev/backgrounds/galaxy

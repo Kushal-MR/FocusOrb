@@ -4,10 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import java.util.UUID
 
 fun timestamp(time: Instant): String = time.truncatedTo(ChronoUnit.MICROS).toString()
-fun sessionUuid(id: Long): String = UUID.nameUUIDFromBytes("focusorb:watch-session:$id".toByteArray()).toString()
 
 enum class Outcome { COMPLETED, SHATTERED, CANCELLED, EXPIRED, UNFINISHED;
     val wire: String get() = name.lowercase()

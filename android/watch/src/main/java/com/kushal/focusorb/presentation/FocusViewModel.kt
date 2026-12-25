@@ -1,20 +1,25 @@
 package com.kushal.focusorb.presentation
 
 import android.app.Application
+import android.app.AlarmManager
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kushal.focusorb.insights.starTier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val PULSE_INTERVAL_MS = 10 * 60 * 1000L
 
@@ -26,37 +31,28 @@ enum class SessionState {
 }
 
 enum class TimerEvent {
-    PULSE, COMPLETED, SHATTER
+    PULSE, CRACK, DEEP_CRACK, SHATTER, COMPLETED
 }
 
-enum class StarSize(val sizeDp: Float) {
-    SMALL(10f),
-    MEDIUM(15f),
-    LARGE(20f),
-    EPIC(28f)
-}
+/** In the same order as the phone's StarTier. The names are saved with every star, so they must never change. */
+enum class StarSize { SMALL, MEDIUM, LARGE, EPIC }
 
-data class SessionDuration(val minutes: Int, val starSize: StarSize) {
+data class SessionDuration(val minutes: Int) {
     val ms: Long get() = minutes * 60 * 1000L
+    val starSize get() = StarSize.entries[starTier(minutes).ordinal]
 }
 
-val AVAILABLE_DURATIONS = listOf(
-    SessionDuration(20, StarSize.SMALL),
-    SessionDuration(30, StarSize.MEDIUM),
-    SessionDuration(40, StarSize.LARGE),
-    SessionDuration(60, StarSize.EPIC)
-)
+internal const val FIRST_CHOICE = 20
 
 data class FocusUiState(
-    val selectedDurationIndex: Int = 1, // Default to 30 mins
-    val timeRemainingMs: Long = AVAILABLE_DURATIONS[1].ms,
+    val currentDuration: SessionDuration = SessionDuration(FIRST_CHOICE),
+    val timeRemainingMs: Long = currentDuration.ms,
     val sessionState: SessionState = SessionState.IDLE,
     val orbHealth: Int = 3,
-    val earnedStars: List<StarSize> = emptyList()
+    val earnedStars: List<EarnedStar> = emptyList(),
+    /** The session that was finished last. Its star gets its shape from this. */
+    val lastFinished: Long = 0
 ) {
-    val currentDuration: SessionDuration
-        get() = AVAILABLE_DURATIONS[selectedDurationIndex]
-
     val progress: Float
         get() = if (currentDuration.ms > 0) 1f - (timeRemainingMs.toFloat() / currentDuration.ms.toFloat()) else 0f
 }
@@ -68,13 +64,34 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("galaxy_prefs", Context.MODE_PRIVATE)
 
-    private val _uiState = MutableStateFlow(FocusUiState())
-    val uiState: StateFlow<FocusUiState> = _uiState.asStateFlow()
+    // Not private, so the demo app can begin halfway through a session.
+    internal val state = MutableStateFlow(FocusUiState())
+    val uiState: StateFlow<FocusUiState> = state.asStateFlow()
 
     private val _timerEvent = Channel<TimerEvent>()
     val timerEvent = _timerEvent.receiveAsFlow()
 
     private var timerJob: Job? = null
+
+    private val alarms = application.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    private val awake = (application.getSystemService(Context.POWER_SERVICE) as PowerManager)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FocusOrb:timer")
+    private val alarmRang = Channel<Unit>(Channel.CONFLATED)
+    private val alarm = AlarmManager.OnAlarmListener {
+        // Long enough for the countdown to notice and for the wrist to be told.
+        awake.acquire(5_000)
+        alarmRang.trySend(Unit)
+    }
+
+    /**
+     * The countdown sleeps with the watch, so the end could be felt minutes late. An alarm wakes both.
+     * One with a listener needs no permission.
+     */
+    private fun wakeAt(elapsedRealtime: Long) =
+        alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedRealtime, "FocusOrb timer", alarm, Handler(Looper.getMainLooper()))
+
+    /** When the running session ends, in time since boot. */
+    private var endTime = 0L
 
     /**
      * Identifies the current session to the phone: its original start time.
@@ -88,38 +105,29 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         loadStars()
+        chooseMinutes(prefs.getInt("chosen_minutes", FIRST_CHOICE))
     }
 
     private fun loadStars() {
-        val starsString = prefs.getString("earned_stars_v3", null)
-        val stars = if (starsString.isNullOrEmpty()) {
-            emptyList()
-        } else {
-            starsString.split(",").mapNotNull { name ->
-                runCatching { StarSize.valueOf(name) }.getOrNull()
-            }
-        }
-        _uiState.update { it.copy(earnedStars = stars) }
+        val stars = StarStorage.read(prefs.getString("earned_stars_v3", null), prefs.getString("star_sessions_v1", null))
+        state.update { it.copy(earnedStars = stars) }
     }
 
-    private fun saveStars(stars: List<StarSize>) {
-        val starsString = stars.joinToString(",") { it.name }
-        prefs.edit().putString("earned_stars_v3", starsString).apply()
+    private fun saveStars(stars: List<EarnedStar>) {
+        prefs.edit().putString("earned_stars_v3", StarStorage.sizes(stars))
+            .putString("star_sessions_v1", StarStorage.sessions(stars)).apply()
     }
 
-    fun selectDuration(index: Int) {
-        if (_uiState.value.sessionState != SessionState.IDLE) return
-        if (index < 0 || index >= AVAILABLE_DURATIONS.size) return
-        _uiState.update {
-            it.copy(
-                selectedDurationIndex = index,
-                timeRemainingMs = AVAILABLE_DURATIONS[index].ms
-            )
-        }
+    /** Also remembered for the next time. */
+    fun chooseMinutes(minutes: Int) {
+        if (state.value.sessionState != SessionState.IDLE || minutes !in Ring.LEAST..Ring.MOST) return
+        prefs.edit().putInt("chosen_minutes", minutes).apply()
+        val duration = SessionDuration(minutes)
+        state.update { it.copy(currentDuration = duration, timeRemainingMs = duration.ms) }
     }
 
     fun toggleSession() {
-        when (_uiState.value.sessionState) {
+        when (state.value.sessionState) {
             SessionState.RUNNING -> pauseSession()
             SessionState.IDLE, SessionState.PAUSED -> startSession()
             SessionState.COMPLETED, SessionState.SHATTERED -> resetSession()
@@ -127,11 +135,11 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startSession() {
-        if (_uiState.value.sessionState == SessionState.RUNNING || 
-            _uiState.value.sessionState == SessionState.COMPLETED ||
-            _uiState.value.sessionState == SessionState.SHATTERED) return
+        if (state.value.sessionState == SessionState.RUNNING || 
+            state.value.sessionState == SessionState.COMPLETED ||
+            state.value.sessionState == SessionState.SHATTERED) return
         
-        _uiState.update { it.copy(sessionState = SessionState.RUNNING) }
+        state.update { it.copy(sessionState = SessionState.RUNNING) }
 
         // Signal the phone to start monitoring. The expiry lets the phone stand
         // down on its own if this app dies mid-session and never says "ended".
@@ -139,51 +147,72 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         val id = sessionId ?: now.also { sessionId = it }
         val payload = SessionMessage.started(
             sessionId = id,
-            expiresAt = now + _uiState.value.timeRemainingMs + expiryGraceMs,
-            plannedMinutes = _uiState.value.currentDuration.minutes
+            expiresAt = now + state.value.timeRemainingMs + expiryGraceMs,
+            plannedMinutes = state.value.currentDuration.minutes
         )
-        Log.d(TAG, "Session $id started (${_uiState.value.timeRemainingMs / 1000}s remaining)")
+        Log.d(TAG, "Session $id started (${state.value.timeRemainingMs / 1000}s remaining)")
         PhoneBridgeManager.launch { sendSessionStarted(getApplication(), payload) }
         
         timerJob = viewModelScope.launch {
-            val startState = _uiState.value
+            val startState = state.value
             // Time since boot, not the clock on the wall: that one jumps when the watch syncs
             // its time or changes time zone, and the session would grow or shrink with it.
-            val endTime = SystemClock.elapsedRealtime() + startState.timeRemainingMs
+            endTime = SystemClock.elapsedRealtime() + startState.timeRemainingMs
             var nextPulseThreshold = firstPulseThresholdMs(startState.currentDuration.ms - startState.timeRemainingMs)
             
-            while (_uiState.value.timeRemainingMs > 0) {
-                kotlinx.coroutines.delay(1000)
+            // For the end or the next ten minutes, whichever comes first.
+            fun setAlarm() = wakeAt(minOf(endTime, endTime - startState.currentDuration.ms + nextPulseThreshold))
+            setAlarm()
+
+            while (state.value.timeRemainingMs > 0) {
+                withTimeoutOrNull(1000) { alarmRang.receive() }
                 val remaining = kotlin.math.max(0L, endTime - SystemClock.elapsedRealtime())
-                _uiState.update { 
+                state.update { 
                     it.copy(timeRemainingMs = remaining)
                 }
                 
-                val elapsed = _uiState.value.currentDuration.ms - remaining
+                val elapsed = state.value.currentDuration.ms - remaining
                 if (elapsed >= nextPulseThreshold && remaining > 0) {
                     _timerEvent.send(TimerEvent.PULSE)
                     nextPulseThreshold += PULSE_INTERVAL_MS
+                    setAlarm()
                 }
             }
-            if (_uiState.value.timeRemainingMs <= 0) {
-                val earnedStar = _uiState.value.currentDuration.starSize
-                val newStars = _uiState.value.earnedStars + earnedStar
+            if (state.value.timeRemainingMs <= 0) {
+                val done = state.value.currentDuration
+                val newStars = state.value.earnedStars + EarnedStar(done.starSize, sessionId, 3 - state.value.orbHealth, done.minutes)
                 saveStars(newStars)
                 
-                _uiState.update { it.copy(sessionState = SessionState.COMPLETED, timeRemainingMs = 0, earnedStars = newStars) }
+                state.update { it.copy(sessionState = SessionState.COMPLETED, timeRemainingMs = 0, earnedStars = newStars, lastFinished = sessionId ?: 0) }
 
                 // Before the celebration, which waits until the screen is there to show it.
                 // A sleeping watch can notice the end late, so report when it was really due.
                 val late = SystemClock.elapsedRealtime() - endTime
+                Log.d(TAG, "Noticed the end $late ms late")
                 endPhoneSession(SessionMessage.Outcome.COMPLETED, System.currentTimeMillis() - late)
                 _timerEvent.send(TimerEvent.COMPLETED)
             }
         }
     }
 
-    fun pauseSession() {
+    /**
+     * The countdown sleeps with the watch. In ambient mode the system wakes the app about once a
+     * minute to redraw, and without this it would redraw the time from before it fell asleep.
+     */
+    fun refresh() {
+        if (state.value.sessionState != SessionState.RUNNING) return
+        // Never 0 here: only the countdown itself may finish the session.
+        state.update { it.copy(timeRemainingMs = (endTime - SystemClock.elapsedRealtime()).coerceAtLeast(1)) }
+    }
+
+    private fun stopTimer() {
         timerJob?.cancel()
-        _uiState.update { it.copy(sessionState = SessionState.PAUSED) }
+        alarms.cancel(alarm)
+    }
+
+    fun pauseSession() {
+        stopTimer()
+        state.update { it.copy(sessionState = SessionState.PAUSED) }
 
         // Stand the phone down too. Previously a paused orb kept taking hits,
         // because the phone was never told the clock had stopped.
@@ -196,29 +225,30 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
      * must not cost the orb anything. Nor may one from the session before.
      */
     fun takeDamage(signal: ByteArray): Boolean {
-        if (_uiState.value.sessionState != SessionState.RUNNING) return false
+        if (state.value.sessionState != SessionState.RUNNING) return false
         if (!SessionMessage.isForSession(signal, sessionId)) return false
         
-        val newHealth = _uiState.value.orbHealth - 1
+        val newHealth = state.value.orbHealth - 1
         if (newHealth <= 0) {
-            timerJob?.cancel()
-            _uiState.update { it.copy(orbHealth = 0, sessionState = SessionState.SHATTERED) }
+            stopTimer()
+            state.update { it.copy(orbHealth = 0, sessionState = SessionState.SHATTERED) }
             // Signal the phone to stop monitoring — session shattered
             endPhoneSession(SessionMessage.Outcome.SHATTERED)
             viewModelScope.launch {
                 _timerEvent.send(TimerEvent.SHATTER)
             }
         } else {
-            _uiState.update { it.copy(orbHealth = newHealth) }
+            state.update { it.copy(orbHealth = newHealth) }
+            viewModelScope.launch { _timerEvent.send(if (newHealth == 2) TimerEvent.CRACK else TimerEvent.DEEP_CRACK) }
         }
         return true
     }
 
     fun resetSession() {
-        val wasActive = _uiState.value.sessionState == SessionState.RUNNING ||
-                        _uiState.value.sessionState == SessionState.PAUSED
-        timerJob?.cancel()
-        _uiState.update { 
+        val wasActive = state.value.sessionState == SessionState.RUNNING ||
+                        state.value.sessionState == SessionState.PAUSED
+        stopTimer()
+        state.update { 
             it.copy(
                 sessionState = SessionState.IDLE, 
                 timeRemainingMs = it.currentDuration.ms,
@@ -241,7 +271,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         if (outcome != SessionMessage.Outcome.PAUSED) sessionId = null
         val payload = SessionMessage.ended(id, outcome)
         Log.d(TAG, "Session $id ended: $outcome")
-        val minutes = _uiState.value.currentDuration.minutes
+        val minutes = state.value.currentDuration.minutes
         PhoneBridgeManager.launch {
             // The message is quick but gets lost when the phone is out of reach. The result is kept.
             if (outcome != SessionMessage.Outcome.PAUSED) {
@@ -255,7 +285,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
      * watching your apps until the planned end. Does nothing when no session is open. */
     override fun onCleared() {
         super.onCleared()
-        timerJob?.cancel()
+        stopTimer()
         endPhoneSession(SessionMessage.Outcome.CANCELLED)
         OngoingActivityManager.stopOngoingActivity(getApplication())
     }

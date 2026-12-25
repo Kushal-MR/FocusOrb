@@ -1,14 +1,15 @@
 # Roadmap
 
-Updated 2026-12-23. Sizes: **S** one evening, **M** two to four, **L** one to three weeks. Run at most two things at once: your ML and one app or server task.
+Updated 2026-12-24. Sizes: **S** one evening, **M** two to four, **L** one to three weeks. Run at most two things at once: your ML and one app or server task.
 
 ## Done
 Health Connect spike, server and ingestion API, phone sync, home server, first web page, the redesigned Today, Focus and Settings screens, the security review, and encrypted backups with a tested restore (23 December).
 
 ## Next, in order
 
-### 1. One real watch session (S)
-Everything is installed on the phone and laptop. Still to see with the real watch: a 20-minute session with its countdown, blocking and star.
+### 1. One real watch session (S): done 24 December
+A 20-minute session finished with the watch in airplane mode. The phone first showed that it had lost contact, then corrected the session and added its star once the watch was back.
+Still to see on the real devices: blocking a distracting app during a session.
 
 ### 2. Keep a backup off the laptop (S, repeats)
 The first one is on the PC. Copy a new one over about once a month, because the laptop's hard drive is old.
@@ -24,7 +25,7 @@ Follow `ml/notes/walch-dataset.md`:
 Decide what counts as good enough **before** the first full run. Heart rate alone is a weak signal, so a clear negative result is a valid result, and the app then shows no stages. If it is good enough, export the model's numbers as JSON and run it on the phone, tested against Python's answers with a shared file, as the night rule already is.
 
 ### 4. Watch app update (M)
-Reliability, built 23 December, **not yet tried on the real watch**:
+Reliability, on the watch since 24 December. The first point is proven with a real session, the others are not tried yet:
 - A finished session waits on the watch until the phone has saved it, and replaces the phone's "Lost contact" guess.
 - Tapping the running session on the watch face returns to it instead of restarting the app.
 - Closing the watch app mid-session tells the phone at once.
@@ -32,9 +33,17 @@ Reliability, built 23 December, **not yet tried on the real watch**:
 
 **Install order matters:** laptop, then phone, then watch. An older server refuses a corrected session.
 
-Try on the watch: finish a session with the phone's Bluetooth off, turn it on again, and check that it shows as completed with a star.
-
-Still to do: the watch's new look, to match the phone. It waits for the owner's design changes.
+The new look, one part at a time, in the watch's demo app first:
+- [x] The phone's liquid orb, themes and rolling timer (24 December)
+- [x] The crack after a distraction (24 December)
+- [x] The orb breaking when a session fails (24 December; ending redone the same day)
+- [x] The finish, when the orb becomes a star (24 December)
+- [x] The galaxy with the phone's stars, one sky a month (24 December)
+- [x] The time picker: a ring, 5 to 60 minutes (24 December)
+- [x] The theme choice: hold the orb, then swipe (24 December)
+- [x] The vibrations, and an alarm so the end is on time while the watch sleeps (25 December)
+- [x] Installed on the owner's real watch app, 15 stars kept (25 December)
+- [ ] One real session off the charger: is the end on time, and does raising the wrist show the app or the watch face?
 
 ### 5. Sleep screen (M to L, Claude builds)
 Last night with its heart-rate line, 14, 30 and 90 nights, bed and wake times, regularity, naps. The data code exists and is tested. Move the Health Connect permission out of Sync details, where it is hard to find.

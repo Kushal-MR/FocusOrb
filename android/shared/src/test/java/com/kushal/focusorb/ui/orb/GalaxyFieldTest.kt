@@ -82,20 +82,30 @@ class GalaxyFieldTest {
         assertTrue(values.zipWithNext().all { (a, b) -> abs(a - b) < 0.03f })
     }
 
-    @Test fun sessionsOfOneDayStayTogetherWithoutTouching() {
-        fun gap(a: Place, b: Place) = hypot((a.x - b.x) * 0.46f, a.y - b.y)
-        for (month in 0 until 200) {
-            val busy = List(20) {
+    /** An older star never makes way for a new one, so a crowded month can't always avoid it. */
+    @Test fun theBiggestStarsRarelyCrowdEachOther() {
+        val crowded = (0 until 200).count { month ->
+            val stars = List(20) {
                 val r = Random(month * 1000 + it)
-                FocusStar(UUID(r.nextLong(), r.nextLong()), StarTier.entries[r.nextInt(4)], r.nextDouble(), r.nextDouble(),
-                    day = java.time.LocalDate.of(2026, 12, 1 + it / 3))
+                FocusStar(UUID(r.nextLong(), r.nextLong()), StarTier.entries[r.nextInt(4)], r.nextDouble(), r.nextDouble())
             }
-            val places = placeStars(busy, byDay = true, allowed = anywhere)
-            assertEquals(places.take(12), placeStars(busy.take(12), byDay = true, allowed = anywhere))
-            for (i in 1 until 20) {
-                if (busy[i].day == busy[i - 1].day) assertTrue(gap(places[i], places[i - 1]) < 0.235f)
-                for (j in 0 until i) assertTrue("${gap(places[i], places[j])}", gap(places[i], places[j]) > 0.035f)
-            }
+            val big = placeStars(stars, allowed = anywhere).filterIndexed { i, _ -> stars[i].tier == StarTier.EPIC }
+            // On an 800 dp tall screen: 80 dp.
+            big.indices.any { i -> (0 until i).any { hypot((big[i].x - big[it].x) * 0.46f, big[i].y - big[it].y) < 0.10f } }
         }
+        println("Months with two big stars close together: $crowded of 200")
+        assertTrue("$crowded", crowded <= 6)
+    }
+
+    @Test fun aMovedSkyIsStillFullOfStars() {
+        fun sky(x: Float, y: Float) = buildList {
+            GalaxyField().forEach(0.6f, 0f, Push(), Push(), { _, _ -> 1f }, 0.6f, x, y) { a, b, _, _ -> add(a to b) }
+        }
+        val calm = sky(0f, 0f).size
+        for ((x, y) in listOf(0.5f to 0f, -0.4f to 0.6f, 0f to -1f)) assertTrue(sky(x, y).size in calm * 6 / 10..calm * 16 / 10)
+        // A small step moves the stars, and doesn't replace them.
+        val before = sky(0.3f, 0f)
+        val after = sky(0.301f, 0f)
+        assertTrue(after.count { a -> before.any { hypot(it.first - a.first, it.second - a.second) < 0.0015f } } > after.size * 9 / 10)
     }
 }

@@ -12,37 +12,37 @@ import androidx.wear.compose.foundation.LocalReduceMotion
 import androidx.wear.compose.foundation.ReduceMotion
 import androidx.wear.compose.material.Colors
 import androidx.wear.compose.material.MaterialTheme
+import com.kushal.focusorb.ui.theme.LocalLook
+import com.kushal.focusorb.ui.theme.Look
+import com.kushal.focusorb.ui.theme.LookChoice
 
 /**
- * FocusOrb's Wear colour palette.
- *
- * Pulled directly from the visuals the app already draws, so the chrome and the
- * canvas read as one product: [primary] is the orb's mid-session cyan and
- * [secondary] is the golden white an Epic star collapses into.
+ * The same neutral colours as on the phone. Only [Colors.primary] comes from the chosen theme.
  *
  * Backgrounds are true black rather than a dark grey — the watch is OLED, so
  * black pixels are physically off. That saves power and lets the orb's glow
  * bleed into the bezel with no visible panel edge.
  */
-internal val FocusOrbColors = Colors(
-    primary = Color(0xFF00BCD4),
-    primaryVariant = Color(0xFF0097A7),
-    secondary = Color(0xFFFFFACD),
-    secondaryVariant = Color(0xFFD8D2A8),
+private fun colours(look: Look) = Colors(
+    primary = look.accent,
+    primaryVariant = look.accent,
+    secondary = look.accent,
+    secondaryVariant = look.accent,
     background = Color.Black,
-    surface = Color(0xFF17181A),
-    error = Color(0xFFFF5252),
+    surface = Color(0xFF151A1C),
+    error = Color(0xFFFF9A8B),
     onPrimary = Color.Black,
     onSecondary = Color.Black,
-    onBackground = Color.White,
-    onSurface = Color.White,
-    onSurfaceVariant = Color(0xFFB0B4BA),
+    onBackground = Color(0xFFEEF3F4),
+    onSurface = Color(0xFFEEF3F4),
+    onSurfaceVariant = Color(0xFF9CA8AC),
     onError = Color.Black
 )
 
 @OptIn(ExperimentalWearFoundationApi::class)
 @Composable
 fun FocusOrbTheme(
+    look: Look = LookChoice.get(LocalContext.current),
     content: @Composable () -> Unit
 ) {
     // Supply the reduce-motion preference ourselves rather than letting Wear
@@ -59,9 +59,9 @@ fun FocusOrbTheme(
         }
     }
 
-    CompositionLocalProvider(LocalReduceMotion provides reduceMotionLocal) {
+    CompositionLocalProvider(LocalReduceMotion provides reduceMotionLocal, LocalLook provides look) {
         MaterialTheme(
-            colors = FocusOrbColors,
+            colors = remember(look) { colours(look) },
             content = content
         )
     }

@@ -26,7 +26,7 @@ We take the thinking, not the Apple look.
 
 ## Rules
 1. **One bright thing per screen.** The orb, the sky or one chart. Everything else is neutral.
-2. **Colour has a job.** The app is Frost: near-black, silver and white, no blue or purple. Coral is the only real colour, and it is only a distraction or a problem to fix.
+2. **Colour has a job.** The theme colours the orb, the sky, links and the chart line, and nothing else. Backgrounds and text are the same in every theme. Coral text is only a distraction or a problem to fix.
 3. **Colour is never the only signal.** It always comes with a word, a size or a shape.
 4. **Motion has a cause.** The orb and the sky are the exceptions: they drift slowly. The screen itself never shifts. When "remove animations" is on, it stands still.
 5. **Never pretend.** If data can't be read, say so. Never show it as zero.
@@ -42,10 +42,23 @@ We take the thinking, not the Apple look.
 | Ink | `#EEF3F4` | Main text |
 | InkMuted | `#9CA8AC` | Supporting text |
 | Line | `#283033` | Rare dividers |
-| Starlight | `#DCEDF2` | Selected, links, chart line |
-| OrbFrost | `#637982` | Inside the orb |
-| OrbDeep | `#0D1215` | Inside the orb |
 | Coral | `#FF9A8B` | Distraction, problem to fix |
+
+### Themes
+Chosen in Settings. All their colours are in `Look.kt`. A theme changes colours only, never a shape, size, movement or word.
+
+| Theme | Colours |
+|---|---|
+| Frost | Silver, near-black and white. The calm one, and the one the app starts with |
+| Aurora | Emerald, sea blue, soft green, a little rose |
+| Nebula | Teal, gold and copper, like photographs of real nebulas |
+| Opal | Mint, rose, pale gold, peach |
+| Dusk | Crimson, orange, plum, gold |
+
+- The colours follow the same currents as the light in the orb, in wide soft blends with dark folds, like silk. No hard patches and no neon.
+- Every session's star has one colour of the theme, and the ends of its rays have the next. Its heart is always almost white.
+- A distraction always turns the orb red. `LookTest` checks that this red stays far from the theme's own colours.
+- Charts use one colour, because a line that changes colour looks as if the colour means something.
 
 ## Type
 Two weights, Regular and Medium. Sizes: 64 countdown, 40 main number, 22 title, 16 body, 14 supporting. Large sizes get slightly tighter letter spacing. Until a typeface is chosen, the phone's own font is used; changing it is one line in `Type.kt`.
@@ -89,10 +102,49 @@ One sky lies behind Today and Galaxy, so switching tabs never restarts it.
 - Session stars float slowly, bigger ones further, and swing back when a finger pushes them. Their rays turn a few degrees and each star glints on its own, every 14 to 24 seconds.
 - What you collect, so the sky always shows the work behind it:
   - **Stardust:** every focused minute is one speck in the band across the sky.
-  - **Star:** a real star, never a ball and never a plus: a heart too bright to have an edge, four long and four shorter rays that are thick at the heart and taper to a point (`StarShader.kt`). The orb's silver flows inside and around them and carries specks of stardust. Longer sessions have thicker rays and richer silver. An opened session shows its star in the same proportions as the sky, so a short one is clearly smaller there too.
-  - **Flawless:** 40 minutes or more without a distraction adds an extra set of rays.
+  - **Star:** the shape of the first galaxy preview: a small round heart, four long rays that start broad and end very fine, four faint ones between them, each star tilted its own way (`StarShader.kt`). What makes it alive: light running out along the rays, a glow that drifts and breathes, and stardust passing through. Never a ball or a plus. Longer sessions have stronger rays and more dust. An opened session shows its star in the same proportions as the sky, so a short one is clearly smaller there too.
+  - **Flawless:** 40 minutes or more without a distraction makes the rays between the long ones clearer and longer.
 - On Today, only today's stars have rays. They keep clear of the orb and the words.
 - **Star birth:** if Today is open when a session finishes, the light leaves the orb and travels to its place, with one haptic tick. This is the only celebration in the app.
+
+## Watch
+The orb, its movement, the themes and the rolling digits are the same code as on the phone (`android/shared`), so they can't drift apart. Only the layout differs (`OrbScreen.kt`):
+
+- The orb sits a little above the middle, on true black. Under it is one thing to read: the chosen minutes before a session, the countdown during one.
+- A finger on the screen moves the liquid, as on the phone.
+- About 30 frames a second, and 60 only under a finger or while something happens. The liquid is painted at 70% size and stretched, which looks the same and halves the work.
+- **A distraction cracks the glass** (`GlassCracks.kt`). A white spark where it was hit, the cracks run out in two jumps together with the two jolts on the wrist, the ball jolts away and flushes red, then the cracks cool down to hair-thin lines. The second distraction opens the rest of the same cracks. Every session breaks differently.
+  - Drawn inside the orb's shader, never on top of it: cracks follow the ball's curve and its wobble, light leaks out, and each loose piece shifts the liquid behind it a little.
+  - All pieces are laid out from the start, so the orb breaks along the lines already seen.
+- **The third distraction breaks the orb** (`GlassBreak.kt`, `BrokenOrb.kt`). It flushes red, holds still for a moment, then bursts. Each piece keeps its part of the orb's last picture and tumbles away, catching the light. The light that was inside rises and goes out. It should feel like a quiet loss, not like fireworks. A tap brings a new orb.
+- **Words after an ending are written by dust** (`Dust.kt`, `DustWords.kt`). The pieces fall, then for a moment there is only dust. It drifts together and settles along the letters, which light up behind it: "Focus lost" and the minutes that did go well. Never let such words simply fade in.
+- **A finished session becomes a star** (`StarBirth.kt`). The orb draws all its light into one point, holds its breath, and a star lights up. The dust from the flash writes "20 min focused". It is the same star the phone shows for this session, because both get its shape from the session's ID (`SessionId.kt`, `StarShader.kt`). The longer the session, the larger the star. The vibration (`Feel.birth`) follows the times in `Birth`.
+- **The time picker** (`RingPicker.kt`) is a ring at the edge of the screen: 5 to 60 minutes, in steps of 5. Once around is an hour, like a clock. The owner set the limit there because the star doesn't grow after 60. Reached with a swipe or a tap on the minutes under the orb. The owner chose this over a wheel and a list.
+  - The star in the middle is as large as the one the session will earn. 20, 30, 40 and 60 minutes have a mark and a stronger tick.
+  - Moving along the ring turns it, and moving straight in from the edge goes back. Turning past 60 stops there; it never jumps to nothing.
+  - The choice is remembered. The first one is 20 minutes. Each star keeps its exact minutes (`StarStorage`).
+  - The orb behind it stands still, so only one thing is drawn at a time.
+- **The theme choice** (`ThemePicker.kt`) works like changing a watch face: hold the orb before a session, swipe, and what is in the middle is chosen. During a session, holding still gives up.
+  - The orb steps back to make room and returns to exactly the same place, with the same liquid (`OrbTouch.time`). So it is one orb, not two screens.
+  - Swiping makes the liquid lag behind its glass. Two orbs in view take turns repainting, which keeps 60 frames a second.
+  - Watch and phone each remember their own theme.
+- **The vibrations** (`Feel.kt`) are one language: rising is a beginning, falling is an end, hard and uneven is glass, soft never asks for attention.
+  - Never use `performHapticFeedback` or Android's ready-made effects on the watch. The OnePlus Watch 2R has none and silently ignores most of them, so every beat is written out with its own length and strength.
+  - Start rises, pause falls, giving up fades away. Every ten minutes there is one slow, soft breath.
+  - The first distraction is two jolts, the second is harder and keeps trembling, the third is the hit, the burst and the pieces.
+  - The end has two parts. If nobody is looking, three rising buzzes say that the time is over. The star's own rhythm plays when the star is actually on the screen, and it lands harder after a longer session.
+  - What belongs to the timer is sent as an alarm, or Android would drop it while another app is open.
+  - The countdown sleeps with the watch, so an alarm wakes it for the end and for every ten minutes (`FocusViewModel`).
+- **The galaxy** (`WatchSky.kt`) is one sky for each month, with the phone's stars, band of dust (one grain per focused minute) and small stars. The only button is a small cross to leave, which the owner asked for because the swipe was hard.
+  - The sky lies on a globe (`Globe.kt`): what is in front is large, and it shrinks and rolls out of sight at the edge. A finger turns it, it glides on when let go, and it pushes the stars apart as well. The owner asked for this back from the first version. On the phone the sky stays still.
+  - A tap on a star turns it to the front, shows its minutes and when it was earned, and dims the rest. A quick flick straight down or up goes to an older or newer month. A swipe from the left edge also leaves.
+  - The words step aside while the sky moves.
+  - The way in is a button that says "Galaxy" (`GalaxyButton.kt`). A plain star was not clear enough, and a tiny drawn galaxy looked childish.
+  - After a session the new star flies from where it was born to its own place, and the sky appears around it.
+  - Stars collected before the watch kept their date are under "Earlier", at most 30 in one sky. The old list of stars is still written exactly as before (`StarStorage`), because it exists nowhere else.
+  - Each star is a layer of its own that only moves. The stars take turns at being painted again, a few in every frame.
+- **Draw many small things in one call** (`Sparks.kt`, `GlassPainter`). On the watch, one call per piece made up to a quarter of the frames late.
+- With the wrist down (if always-on is turned on): a thin ring that closes as time passes, and minutes only, because the screen then refreshes about once a minute.
 
 ## Screens, in build order
 1. **Today:** sky, orb, countdown or focus time, last night in one line.

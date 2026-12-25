@@ -55,8 +55,9 @@ internal fun SessionRow(
                 if (entry.outcome == Outcome.COMPLETED && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val tier = starTier(entry.plannedMinutes)
                     Box(Modifier.size(40.dp), Alignment.Center) {
-                        // Closer together than in the sky, because a tiny star would be hard to see here.
-                        Star(entry.uuid, tier, entry.flawless, false, Modifier.size(40.dp * sqrt(tier.scale)))
+                        // Sizes are closer together than in the sky, because a tiny star would be hard to see here.
+                        // The faint ends of its light may reach out of the box.
+                        Star(entry.uuid, tier.ordinal, entry.flawless, false, Modifier.requiredSize(64.dp * sqrt(tier.scale)))
                     }
                 } else Box(Modifier.size(40.dp), Alignment.Center) { StarMark(entry) }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -74,7 +75,7 @@ internal fun SessionRow(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (entry.outcome == Outcome.COMPLETED && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         val tier = starTier(entry.plannedMinutes)
-                        Star(entry.uuid, tier, entry.flawless, true, Modifier.padding(top = 8.dp).size(230.dp * tier.scale))
+                        Star(entry.uuid, tier.ordinal, entry.flawless, true, Modifier.padding(top = 8.dp).size(300.dp * tier.scale))
                     }
                     SessionHeartRate(entry, heartRate)
                 }

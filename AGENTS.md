@@ -17,6 +17,7 @@ The owner is a 2nd-year CSE student building this to **learn** (Spring Boot, SQL
 | `android/` | Gradle root for all Android code | `cd android && ./gradlew assembleDebug` |
 | `android/watch` | Wear OS app (Kotlin, Compose for Wear) | |
 | `android/phone` | Phone app (Kotlin, Compose M3): focus shield; Health Connect sync, NFC and upload queue go HERE | |
+| `android/shared` | What phone and watch must draw the same: the liquid orb, its movement, the rolling digits, the themes | `./gradlew :shared:testDebugUnitTest` |
 | `android/spike-healthconnect` | Milestone 0 throwaway spike, applicationId `com.kushal.focusorb.spike` | `./gradlew :spike-healthconnect:testDebugUnitTest` |
 | `backend/` | Spring Boot, Java, Postgres, Flyway — schema V1 + ingestion API done | `cd backend && ./gradlew test` (needs Docker) |
 | `dashboard/` | One plain web page served by the backend. Kept as a backup view; no more work planned. Graphs go in the phone app (`docs/design-plan.md`) | |
@@ -45,6 +46,6 @@ See `docs/roadmap.md` for what is done, what is next and in which order. Read `d
 - **Never run git commit/push or add any AI co-author / "Generated with" lines.** The owner makes all commits under his own account.
 - Don't modify `android/watch` or `android/phone` behaviour unless the task says so — they are shipped apps.
 - Kotlin: Android Gradle Plugin 9 (built-in Kotlin), version catalog in `android/gradle/libs.versions.toml`; add dependencies there, not inline.
-- To judge the design, use the demo app: `./gradlew :phone:assembleDemo`. It installs beside the real one with made-up sessions and no internet access. Never put fake sessions into the real app, because they would upload to the archive.
+- To judge the design, use the demo apps: `./gradlew :phone:assembleDemo` or `:watch:assembleDemo`. They install beside the real one with made-up sessions and no internet access. Never put fake sessions into the real app, because they would upload to the archive.
 - Keep pure logic separate from Android/framework code so it can be unit-tested on the JVM (see `NightReport.kt` vs `HealthReader.kt`).
 - When reviewing, rank findings by severity and say what would actually break; skip style nits unless asked.

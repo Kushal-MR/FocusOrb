@@ -21,7 +21,7 @@ import kotlin.math.sqrt
  *
  * Lengths are in ball radii, so it feels the same on every screen. Y points down.
  */
-internal class OrbMotion {
+class OrbMotion {
     /** Where the ball is, seen from its own place. Never further than [REACH]. */
     var x = 0f; private set
     var y = 0f; private set
