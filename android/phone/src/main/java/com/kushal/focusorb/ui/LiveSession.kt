@@ -2,7 +2,7 @@ package com.kushal.focusorb.ui
 
 import com.kushal.focusorb.SessionHistoryStore
 
-/** The watch asks the phone to wait this long past the planned end (`expiryGraceMs` in its FocusViewModel). */
+/** The watch asks the phone to wait this long past the planned end before closing a missing result. */
 internal const val WATCH_GRACE_MS = 60_000L
 
 /** The watch can forget a paused session, and then no "ended" ever arrives. */

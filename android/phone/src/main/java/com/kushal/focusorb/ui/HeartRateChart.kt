@@ -15,17 +15,30 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kushal.focusorb.insights.HeartRateLine
 import java.time.Instant
+import kotlin.math.ceil
+import kotlin.math.floor
+
+internal data class HeartRateAxis(val bottom: Double, val top: Double) {
+    fun fractionFromTop(bpm: Double): Float = ((top - bpm) / (top - bottom)).toFloat()
+}
+
+internal fun heartRateAxis(low: Double, high: Double): HeartRateAxis {
+    val bottom = floor(low)
+    // A calm session still gets an axis at least 10 beats tall.
+    return HeartRateAxis(bottom, maxOf(bottom + 10, ceil(high)))
+}
 
 @Composable
-internal fun HeartRateChart(line: HeartRateLine, start: Instant, end: Instant) {
+internal fun HeartRateChart(line: HeartRateLine, start: Instant, end: Instant, modifier: Modifier = Modifier) {
     val points = line.segments.flatten()
     val low = points.minOf { it.bpm }
     val high = points.maxOf { it.bpm }
+    val axis = heartRateAxis(low, high)
     val average = Math.round(line.averageBpm ?: 0.0)
     val colour = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val small = MaterialTheme.typography.bodyMedium
-    Column(Modifier.semantics(mergeDescendants = true) {
+    Column(modifier.semantics(mergeDescendants = true) {
         contentDescription = "Heart rate from ${Math.round(low)} to ${Math.round(high)}, average $average beats a minute"
     }) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
@@ -34,18 +47,16 @@ internal fun HeartRateChart(line: HeartRateLine, start: Instant, end: Instant) {
         }
         Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp)) {
             Column(Modifier.fillMaxHeight().width(36.dp), Arrangement.SpaceBetween) {
-                Text("${Math.round(high)}", style = MaterialTheme.typography.labelMedium, color = muted)
-                Text("${Math.round(low)}", style = MaterialTheme.typography.labelMedium, color = muted)
+                Text(axis.top.toLong().toString(), style = MaterialTheme.typography.labelMedium, color = muted)
+                Text(axis.bottom.toLong().toString(), style = MaterialTheme.typography.labelMedium, color = muted)
             }
             Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp)) {
                 val length = (end.toEpochMilli() - start.toEpochMilli()).coerceAtLeast(1).toFloat()
-                // At least 10 beats tall, so a calm session isn't stretched into a dramatic one.
-                val range = (high - low).coerceAtLeast(10.0)
                 for (segment in line.segments) {
                     val path = Path()
                     segment.forEachIndexed { i, point ->
                         val x = (point.time.toEpochMilli() - start.toEpochMilli()) / length * size.width
-                        val y = size.height * (1 - (point.bpm - low) / range).toFloat()
+                        val y = size.height * axis.fractionFromTop(point.bpm)
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
                     drawPath(path, colour, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))

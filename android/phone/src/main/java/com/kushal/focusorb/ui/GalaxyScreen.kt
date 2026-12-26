@@ -1,5 +1,6 @@
 package com.kushal.focusorb.ui
 
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -8,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -15,11 +17,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kushal.focusorb.R
-import com.kushal.focusorb.SessionHistoryStore
 import com.kushal.focusorb.insights.FocusInsights
 import com.kushal.focusorb.insights.HeartRateLine
 import com.kushal.focusorb.insights.SleepResult
@@ -41,15 +43,15 @@ private const val ABOVE_LIST = 2
 internal fun GalaxyScreen(
     today: LocalDate,
     month: FocusInsights?,
-    sessions: List<SessionHistoryStore.Entry>,
+    lines: List<SessionLine>,
     openSessionId: Long?,
     galaxy: GalaxyState,
     list: LazyListState,
     labelFor: (String) -> String,
     heartRate: suspend (Instant, Instant) -> SleepResult<HeartRateLine>
 ) {
-    val lines = remember(sessions) { sessionLines(sessions) }
-    var opened by remember { mutableStateOf<Long?>(null) }
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+    var opened by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     val besideTarget = with(LocalDensity.current) { 120.dp.roundToPx() }
 
@@ -132,7 +134,7 @@ internal fun GalaxyScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         is SessionLine.Session -> SessionRow(line.entry, line.entry.sessionId == openSessionId,
-                            opened == line.entry.sessionId, labelFor, heartRate) {
+                            opened == line.entry.sessionId, is24Hour, labelFor, heartRate) {
                             opened = line.entry.sessionId.takeIf { it != opened }
                         }
                     }

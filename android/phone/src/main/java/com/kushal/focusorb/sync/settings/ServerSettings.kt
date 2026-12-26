@@ -16,6 +16,17 @@ import javax.crypto.spec.GCMParameterSpec
 
 class Credentials(val url: String, val token: String, val revision: String)
 
+// Some keyboards add a space after each dot, even in a field meant for addresses.
+internal fun cleanServerAddress(input: String) = input.filterNot { it.isWhitespace() }.trimEnd('/')
+
+internal fun serverAddress(input: String, debug: Boolean): URI {
+    val uri = URI(cleanServerAddress(input))
+    require(!uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null &&
+        uri.path.isNullOrEmpty() && (uri.scheme == "https" ||
+            (debug && uri.scheme == "http" && uri.host in setOf("localhost", "127.0.0.1"))))
+    return uri
+}
+
 class ServerSettings(private val context: Context) {
     private val prefs = context.getSharedPreferences("sync_credentials", Context.MODE_PRIVATE)
     val url: String get() = prefs.getString("url", "").orEmpty()
@@ -31,15 +42,9 @@ class ServerSettings(private val context: Context) {
         }.generateKey()
     }
 
-    private fun address(input: String): URI {
-        // Some keyboards add a space after each dot, even in a field meant for addresses.
-        val uri = URI(input.filterNot { it.isWhitespace() }.trimEnd('/'))
-        val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-        require(!uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null &&
-            uri.path.isNullOrEmpty() && (uri.scheme == "https" ||
-                (debug && uri.scheme == "http" && uri.host in setOf("localhost", "127.0.0.1"))))
-        return uri
-    }
+    private val debug get() = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    private fun address(input: String) = serverAddress(input, debug)
+    internal fun acceptsAddress(input: String): Boolean = runCatching { address(input) }.isSuccess
 
     fun save(input: String, token: String) = synchronized(lock) {
         val uri = address(input)

@@ -17,6 +17,8 @@ Thumbs.db
 # Health data exports, backup keys and app signing keys
 *.dump
 *.dump.age
+*.dump.part
+*.dump.age.part
 *backup-key*.txt
 *.jks
 *.keystore

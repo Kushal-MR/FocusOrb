@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-24. Sizes: **S** one evening, **M** two to four, **L** one to three weeks. Run at most two things at once: your ML and one app or server task.
+Updated 2026-12-25. Sizes: **S** one evening, **M** two to four, **L** one to three weeks. Run at most two things at once: your ML and one app or server task.
 
 ## Done
 Health Connect spike, server and ingestion API, phone sync, home server, first web page, the redesigned Today, Focus and Settings screens, the security review, and encrypted backups with a tested restore (23 December).
@@ -43,7 +43,12 @@ The new look, one part at a time, in the watch's demo app first:
 - [x] The theme choice: hold the orb, then swipe (24 December)
 - [x] The vibrations, and an alarm so the end is on time while the watch sleeps (25 December)
 - [x] Installed on the owner's real watch app, 15 stars kept (25 December)
-- [ ] One real session off the charger: is the end on time, and does raising the wrist show the app or the watch face?
+- [x] One real 10-minute session (26 December): raising the wrist showed the orb with the time left, the end buzzed, and the star appeared on both. Its heart rate had not arrived yet.
+
+After the audit of 25 December, installed on both real devices the same day. Tried in the demo apps on the real watch and phone: ending behind a dark screen, the app killed mid-session, a missed start, pause and closing. The first real session passed on 26 December; a blocked app, a lost connection, a phone restart and battery are still to do (see `device-testing.md`):
+- A foreground service keeps the timer running behind the watch face, and a session survives the app being killed.
+- The watch also leaves the *running* session as a data item, so the phone puts its shield up after a missed message or a restart.
+- Nothing counts after the planned end, and a finish always beats a late distraction.
 
 ### 5. Sleep screen (M to L, Claude builds)
 Last night with its heart-rate line, 14, 30 and 90 nights, bed and wake times, regularity, naps. The data code exists and is tested. Move the Health Connect permission out of Sync details, where it is hard to find.
@@ -64,7 +69,7 @@ The owner starts using focus sessions daily, and wants to look back at the end o
 Separate database roles, a port below 1024, split rejected batches, and a warning in the app when nothing has been uploaded or backed up for a week.
 
 ### On hold: NFC (L, when the tags arrive)
-First give the running session one source of truth. Today the shield reads `SessionStateStore` and the history reads Room, and NFC would add a third writer. Also pass the real session ID and `startedBy` in `Wire.focus`, which always says "watch". Then follow `nfc-design.md`.
+First give the running session one source of truth. Today the shield reads `SessionStateStore` and the history reads Room (written first since 25 December), and NFC would add a third writer. Also pass the real session ID and `startedBy` in `Wire.focus`, which always says "watch". Then follow `nfc-design.md`.
 
 ### Later
 Habits and sleep, after about 60 nights with taps. Watch extras, after splitting its 1,900-line `MainActivity`.

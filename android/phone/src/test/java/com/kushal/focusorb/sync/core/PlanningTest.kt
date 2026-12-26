@@ -44,11 +44,21 @@ class PlanningTest {
     }
 
     @Test fun aDeletionIsDatedFromTheLastTimeWeLooked() {
-        val scan = java.time.Instant.parse("2026-12-01T00:00:00Z")
+        val scan = Instant.parse("2026-12-01T00:00:00Z")
         val later = scan.plusSeconds(60)
-        assertEquals(scan, deletedAfter(scan, null))
-        assertEquals(later, deletedAfter(scan, later))
-        assertEquals(later, deletedAfter(later, scan))
+        val observed = later.plusSeconds(60)
+        assertEquals(scan, deletedAfter(scan, null, observed))
+        assertEquals(later, deletedAfter(scan, later, observed))
+        assertEquals(later, deletedAfter(later, scan, observed))
+    }
+
+    @Test fun settingTheClockBackCapsDeletionsAtTheObservation() {
+        val scan = Instant.parse("2026-12-01T08:00:00Z")
+        val previous = Instant.parse("2026-12-01T20:00:00Z")
+        val observed = Instant.parse("2026-12-01T09:00:00Z")
+        assertEquals(observed, deletedAfter(scan, previous, observed))
+        assertEquals(observed, deletedAfter(previous, null, observed))
+        assertTrue(Instant.parse("2026-12-01T10:00:00Z") > deletedAfter(scan, previous, observed))
     }
 
     @Test fun httpActions() {

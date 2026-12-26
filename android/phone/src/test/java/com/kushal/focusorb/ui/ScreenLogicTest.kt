@@ -2,14 +2,19 @@ package com.kushal.focusorb.ui
 
 import com.kushal.focusorb.SessionHistoryStore.Entry
 import com.kushal.focusorb.insights.FocusDay
+import com.kushal.focusorb.insights.HeartRateLine
 import com.kushal.focusorb.insights.NightRule
+import com.kushal.focusorb.insights.SleepBlock
+import com.kushal.focusorb.insights.SleepResult
 import com.kushal.focusorb.insights.SleepSession
 import com.kushal.focusorb.sync.core.Outcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
+import java.util.Locale
 
 class ScreenLogicTest {
     private val start = 1_000_000_000L
@@ -30,6 +35,35 @@ class ScreenLogicTest {
         assertNull(shortSleepMinutes(day(0.0 to 7.0)))
         assertEquals(150L, shortSleepMinutes(day(0.0 to 2.5)))
         assertEquals(300L, shortSleepMinutes(day(0.0 to 2.5, 4.5 to 7.0)))
+    }
+
+    @Test fun heartRateWordsDistinguishSparseReadingsFromMissingData() {
+        fun message(count: Int, average: Double?) = heartRateMessage(SleepResult.Available(HeartRateLine(emptyList(), null, average, count)))
+        assertTrue(message(0, null)!!.startsWith("No heart rate was saved"))
+        assertEquals("One reading: 60 beats a minute. Too few to draw a line.", message(1, 60.0))
+        assertEquals("Two readings: 62 beats a minute on average. Too few to draw a line.", message(2, 62.0))
+        assertNull(message(3, 62.0))
+    }
+
+    @Test fun heartRateAxisAndPlotShareTheirBounds() {
+        val narrow = heartRateAxis(60.0, 64.0)
+        assertEquals(HeartRateAxis(60.0, 70.0), narrow)
+        assertEquals(0f, narrow.fractionFromTop(70.0), 0f)
+        assertEquals(0.6f, narrow.fractionFromTop(64.0), 0.001f)
+        val flat = heartRateAxis(62.0, 62.0)
+        assertEquals(HeartRateAxis(62.0, 72.0), flat)
+        assertEquals(1f, flat.fractionFromTop(62.0), 0f)
+    }
+
+    @Test fun timesUseTheDeviceFormatAndEachSourceOffset() {
+        val session = entry().copy(sessionId = Instant.parse("2026-12-20T13:00:00Z").toEpochMilli(), offsetSeconds = 19800)
+        assertEquals("18:30", sessionTime(session, true, Locale.ENGLISH))
+        assertEquals("6:30 PM", sessionTime(session, false, Locale.ENGLISH))
+
+        val night = SleepBlock(Instant.parse("2026-12-20T21:00:00Z"), Instant.parse("2026-12-21T06:00:00Z"),
+            3600, 0, 1, emptyList())
+        assertEquals("22:00 to 06:00", bedToWake(night, true, Locale.ENGLISH))
+        assertEquals("10:00 PM to 6:00 AM", bedToWake(night, false, Locale.ENGLISH))
     }
 
     @Test

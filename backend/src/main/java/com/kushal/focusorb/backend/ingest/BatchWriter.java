@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,8 +19,12 @@ class BatchWriter {
     private final JdbcClient client;
     private final HealthRecords health;
     private final ImmutableEvents events;
+    private final int lockTimeoutMs;
 
-    BatchWriter(JdbcTemplate jdbc, JdbcClient client, HealthRecords health, ImmutableEvents events) {
+    BatchWriter(JdbcTemplate jdbc, JdbcClient client, HealthRecords health, ImmutableEvents events,
+                @Value("${focusorb.ingest.lock-timeout-ms:10000}") int lockTimeoutMs) {
+        if (lockTimeoutMs < 1) throw new IllegalArgumentException("lock-timeout-ms must be positive");
+        this.lockTimeoutMs = lockTimeoutMs;
         this.jdbc = jdbc;
         this.client = client;
         this.health = health;
@@ -34,6 +39,8 @@ class BatchWriter {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Result apply(long deviceId, byte[] hash, Batch batch) {
+        jdbc.execute("SET LOCAL lock_timeout = " + lockTimeoutMs);
+        jdbc.execute("SET LOCAL statement_timeout = '60s'");
         // Take the lock in its own statement. After waiting, READ COMMITTED gives the
         // claim and tombstone checks a fresh view of the previous writer's commit.
         jdbc.execute("SELECT pg_advisory_xact_lock(1)");
@@ -44,7 +51,8 @@ class BatchWriter {
                 """).param(id).param(deviceId).param(hash).param(batch.items().size()).query(UUID.class).optional();
         if (claimed.isEmpty()) {
             boolean matches = client.sql("""
-                    SELECT device_id = ? AND payload_sha256 = ? FROM upload_batch WHERE batch_id = ?
+                    SELECT (b.device_id = ? OR d.revoked_at IS NOT NULL) AND b.payload_sha256 = ?
+                    FROM upload_batch b JOIN device d ON d.id = b.device_id WHERE b.batch_id = ?
                     """).param(deviceId).param(hash).param(id).query(Boolean.class).single();
             if (!matches) throw conflict("batchId already belongs to another payload or device");
             return new Result(id, "duplicate", null);

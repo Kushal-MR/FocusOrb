@@ -104,6 +104,8 @@ class GalaxyState {
     private var lastFinger: Offset? = null
     internal val field = GalaxyField()
     private val stars = LinkedHashMap<UUID, SessionStar>()
+    internal var starsVersion by mutableIntStateOf(0)
+        private set
     private var loaded = false
     private var dust = emptyList<Speck>()
     /** The dust makes way for the list, which is easier to read and lighter to scroll. */
@@ -120,7 +122,7 @@ class GalaxyState {
     private var galaxy = 0f
     private var brightness = 0f
     /** How far Galaxy is scrolled down, in pixels. Session stars belong to the page, so they move up with it. */
-    internal var scroll: () -> Float = { 0f }
+    internal var scroll by mutableStateOf<() -> Float>({ 0f })
     private var scrolledTo = 0f
     private var followsPage = false
     internal val scrolling get() = scroll() != scrolledTo
@@ -152,6 +154,7 @@ class GalaxyState {
         }
         this.dust = dust
         loaded = true
+        starsVersion++
     }
 
     /** @return true when a new star has just reached its place. */
@@ -161,8 +164,8 @@ class GalaxyState {
         if (!still) {
             field.advance(seconds)
             time += seconds
+            moveOrb(seconds, inGalaxy)
         }
-        moveOrb(seconds, inGalaxy || still)
         finger?.takeIf { !still }?.let {
             val x = (it.x - size.width / 2f) / h
             val y = it.y / h - 0.5f
@@ -179,13 +182,14 @@ class GalaxyState {
         }
         orbPush.strength = if (orb == null) 0f else orbRadius / h * (1f - galaxy)
         val open = selected
-        val bright = when { open != null -> 0.45f; inGalaxy -> 0.6f; focusing -> 0.55f; else -> 0.9f } *
-            // Dimmer behind the list, so it stays easy to read.
-            (1f - 0.6f * smooth(0.15f, 0.7f, lift))
-        brightness += (bright - brightness) * ease(0.4f)
         scrolledTo = scroll()
         followsPage = inGalaxy
-        lift = if (inGalaxy) scrolledTo / h else lift * (1f - ease(0.3f))
+        val nextLift = if (inGalaxy) scrolledTo / h else lift * (1f - ease(0.3f))
+        val bright = when { open != null -> 0.45f; inGalaxy -> 0.6f; focusing -> 0.55f; else -> 0.9f } *
+            // Dimmer behind the list, so it stays easy to read.
+            (1f - 0.6f * smooth(0.15f, 0.7f, if (still) nextLift else lift))
+        brightness += (bright - brightness) * ease(0.4f)
+        lift = nextLift
 
         var arrived = false
         for ((id, star) in stars) {
@@ -368,7 +372,8 @@ internal fun sessionGlow(x: Float, y: Float, rays: Float): Float {
 
 /** The glow of each kind of star, painted once. Every frame then only copies them. */
 internal class StarPictures(screenHeight: Int, val look: Look) {
-    val sessions = Array(StarTier.entries.size) { tier ->
+    // Newer phones paint session stars with the shader.
+    val sessions = Array(if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) StarTier.entries.size else 0) { tier ->
         val radius = (STAR_REACH * screenHeight / ZOOM[tier]).toInt().coerceIn(8, 700)
         paint(radius * 2, light(radius * 2) { x, y -> sessionGlow(x * STAR_REACH, y * STAR_REACH, RAYS[tier]) * LIGHT[tier] },
             if (look.vivid) look.stars[tier].toArgb() else 0xEDFBFF)
@@ -450,7 +455,7 @@ fun Galaxy(state: GalaxyState, month: List<FocusStar>?, today: List<FocusStar>?,
     val still = animationsOff()
     val galaxyShown by rememberUpdatedState(inGalaxy)
     val sessionOn by rememberUpdatedState(focusing)
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    var skySize by remember { mutableStateOf(IntSize.Zero) }
     var pictures by remember { mutableStateOf<StarPictures?>(null) }
     var frame by remember { mutableLongStateOf(0L) }
     // Where the orb first appeared. Scrolling Today moves the orb, but shouldn't give the stars new places.
@@ -460,13 +465,13 @@ fun Galaxy(state: GalaxyState, month: List<FocusStar>?, today: List<FocusStar>?,
         state.orbHomeY = it.y
     }
 
-    LaunchedEffect(size.height, look) {
-        if (size.height > 0) pictures = withContext(Dispatchers.Default) { StarPictures(size.height, look) }
+    LaunchedEffect(skySize.height, look) {
+        if (skySize.height > 0) pictures = withContext(Dispatchers.Default) { StarPictures(skySize.height, look) }
     }
-    LaunchedEffect(month, today, size, orbHome) {
-        if (month == null || today == null || size.height == 0) return@LaunchedEffect
-        val h = size.height.toFloat()
-        val aspect = size.width / h
+    LaunchedEffect(month, today, skySize, orbHome) {
+        if (month == null || today == null || skySize.height == 0) return@LaunchedEffect
+        val h = skySize.height.toFloat()
+        val aspect = skySize.width / h
         val orb = orbHome
         val specks = withContext(Dispatchers.Default) { stardust(month) }
         val (places, besideOrb) = withContext(Dispatchers.Default) {
@@ -484,13 +489,13 @@ fun Galaxy(state: GalaxyState, month: List<FocusStar>?, today: List<FocusStar>?,
         state.setStars(month, places, today.indices.associate { today[it].sessionId to besideOrb[it] }, specks,
             celebrate = !still && !galaxyShown && orb != null)
     }
-    LaunchedEffect(still, size, pictures) {
-        if (pictures == null) return@LaunchedEffect
+    LaunchedEffect(still, skySize, pictures) {
+        if (still || pictures == null) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) withFrameNanos { now ->
             // Slow drift looks the same at 60 frames a second. Under a finger every frame counts.
             if (state.finger != null || state.orbMotion.moving || state.scrolling || now - last >= 12_000_000L) {
-                val arrived = state.advance(((now - last) / 1e9f).coerceIn(0.0005f, 0.05f), size, galaxyShown, sessionOn, still)
+                val arrived = state.advance(((now - last) / 1e9f).coerceIn(0.0005f, 0.05f), skySize, galaxyShown, sessionOn, still = false)
                 if (arrived) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 last = now
                 frame = now
@@ -499,9 +504,15 @@ fun Galaxy(state: GalaxyState, month: List<FocusStar>?, today: List<FocusStar>?,
     }
 
     // Its own layer, so a new frame here doesn't redraw the words on top.
-    Spacer(modifier.fillMaxSize().onSizeChanged { size = it }.semantics { contentDescription = description }
+    Spacer(modifier.fillMaxSize().onSizeChanged { skySize = it }.semantics { contentDescription = description }
         .graphicsLayer().drawBehind {
-            frame
-            pictures?.let { state.draw(this, it, (state.orb?.y ?: 0f) + 215.dp.toPx(), 90.dp.toPx()) }
+            pictures?.takeIf { skySize.width > 0 && skySize.height > 0 }?.let {
+                // In still mode these snapshot reads let scroll, selection and new stars wake the draw.
+                if (still) {
+                    state.starsVersion
+                    state.advance(0f, skySize, inGalaxy, focusing, still = true)
+                } else frame
+                state.draw(this, it, (state.orb?.y ?: 0f) + 215.dp.toPx(), 90.dp.toPx())
+            }
         })
 }

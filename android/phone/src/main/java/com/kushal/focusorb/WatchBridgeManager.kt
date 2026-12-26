@@ -58,6 +58,7 @@ object WatchBridgeManager {
                 val messageClient = Wearable.getMessageClient(context)
 
                 for (node in nodes) {
+                    if (!SessionStateStore.monitoring(context, sessionId)) break
                     try {
                         messageClient
                             .sendMessage(

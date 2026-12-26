@@ -100,7 +100,7 @@ class Collector(private val context: Context, private val client: HealthConnectC
             }
             val items = mutableListOf<JSONObject>()
             if (cursor.phase == "incremental") {
-                val observed = Instant.now()
+                val observed = Instant.now() // Before the read: whatever is deleted during it was still there now.
                 val page = client.getChanges(cursor.token)
                 if (page.changesTokenExpired) {
                     if (!history) return false
@@ -110,7 +110,7 @@ class Collector(private val context: Context, private val client: HealthConnectC
                 val upserts = page.changes.filterIsInstance<UpsertionChange>()
                 val deletions = page.changes.filterIsInstance<DeletionChange>().map { it.recordId }
                 upserts.forEach { items += encode(it.record) }
-                val since = deletedAfter(Instant.parse(cursor.end), cursor.lastSuccess?.let(Instant::parse))
+                val since = deletedAfter(Instant.parse(cursor.end), cursor.lastSuccess?.let(Instant::parse), observed)
                 realDeletions(upserts.map { it.record.metadata.id }.toSet(), deletions)
                     .forEach { items += Wire.delete(name, it, since) }
                 cursor = cursor.copy(token = page.nextChangesToken,

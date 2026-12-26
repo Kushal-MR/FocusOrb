@@ -37,13 +37,16 @@ class ForegroundAppTracker(context: Context) {
          * harmless: events replay in order, so the newest still wins.
          */
         private const val QUERY_OVERLAP_MS = 2_000L
+
+        internal fun queryStart(previous: Long?, now: Long): Long =
+            if (previous == null || previous > now) now - INITIAL_LOOKBACK_MS else previous - QUERY_OVERLAP_MS
     }
 
     private val usageStats = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
     private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
 
-    private var lastQueryTime = System.currentTimeMillis() - INITIAL_LOOKBACK_MS
+    private var lastQueryTime: Long? = null
     private var lastResumedPackage: String? = null
 
     // Reused across polls — UsageEvents fills it in place.
@@ -59,14 +62,16 @@ class ForegroundAppTracker(context: Context) {
      */
     fun currentForegroundPackage(): String? {
         val now = System.currentTimeMillis()
-        val events = usageStats.queryEvents(lastQueryTime, now)
+        val previous = lastQueryTime
+        if (previous != null && previous > now) lastResumedPackage = null
+        val events = usageStats.queryEvents(queryStart(previous, now), now)
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             if (isForegroundEvent(event.eventType)) {
                 lastResumedPackage = event.packageName
             }
         }
-        lastQueryTime = now - QUERY_OVERLAP_MS
+        lastQueryTime = now
 
         if (!power.isInteractive || keyguard.isKeyguardLocked) return null
         return lastResumedPackage?.lowercase()

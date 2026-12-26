@@ -75,7 +75,7 @@ record Batch(@NotNull UUID batchId, @NotNull @Size(min = 1, max = 1000) List<@No
         public boolean isSampleTimesValid() {
             if (samples == null) return true;
             var times = new HashSet<Instant>();
-            return samples.stream().allMatch(s -> s == null || times.add(s.sampleTime()));
+            return samples.stream().allMatch(s -> s == null || s.sampleTime() == null || times.add(s.sampleTime()));
         }
     }
 

@@ -14,7 +14,7 @@ scp build/libs/backend-0.0.1-SNAPSHOT.jar hp:focusorb-setup/focusorb.jar
 ssh -t hp "cd focusorb-setup && sudo bash install.sh"
 ```
 
-Running it again updates the server and keeps the data. To load an existing backup into an empty database, add the file: `sudo bash install.sh history.dump`.
+Running it again updates the server and keeps the data. To load an existing backup into an empty database, add the file: `sudo bash install.sh history.dump`. If the database already contains tables, installation stops.
 
 ## Reach it over Tailscale
 `sudo tailscale serve --bg 8090` gives the server an `https://` address that only your own Tailscale devices can open. The setting survives a restart.
@@ -35,10 +35,12 @@ If a device is lost, `sudo focusorb-revoke-device phone` stops its token at once
 While the computer is on, it saves a backup to `/var/backups/focusorb` within about 30 minutes of any new upload, keeping the newest 14 days that had one. Those files are on the same disk as the database, so copy them to another computer now and then:
 
 ```
-scp "hp:/var/backups/focusorb/focusorb-*" <folder>
+scp "hp:/var/backups/focusorb/focusorb-*.dump" <folder>
 ```
 
-Each update also saves `before-update.dump` first, in case the new version goes wrong.
+For encrypted backups use `focusorb-*.dump.age` in the command above.
+
+Before installing a different JAR, the installer stops the server and saves `before-update-<date-time>.dump` (or `.dump.age`). It keeps the newest five. Running the same version again makes no new copy.
 
 ## Encrypt the backups
 Backups hold your sleep and heart-rate history. Encrypted, they are safe to keep on another computer or in a cloud drive.
@@ -48,7 +50,7 @@ Backups hold your sleep and heart-rate history. Encrypted, they are safe to keep
 3. Run `sudo systemctl start focusorb-backup`, copy the new `.dump.age` file to your computer, and check that it opens: `age -d -i focusorb-backup-key.txt -o history.dump <file>.dump.age`.
 4. Only then delete the older, readable `.dump` files.
 
-If the public key file later goes missing, backups fail instead of quietly becoming readable.
+If the public key file goes missing, scheduled backups refuse to write a readable copy while an encrypted daily file remains or `.last-backup` names one. The installer checks for encrypted files in the backup folder.
 
 To restore on a new server, decrypt the newest file as in step 3 and run `sudo bash install.sh history.dump`. All old tokens stop working there, so register new ones.
 

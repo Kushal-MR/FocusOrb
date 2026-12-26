@@ -96,13 +96,13 @@ After validation, the server opens one transaction. Its first statement takes `p
 
 | Case | Result |
 |---|---|
-| Previously committed batch UUID, same device and same SHA-256 of the exact request bytes | Return `duplicate` without applying any items. Whitespace and field order affect the digest. |
-| Previously committed batch UUID, different device or different valid body | Return 409. |
+| Previously committed batch UUID, same SHA-256 of the exact request bytes and either the same device or a revoked original sender | Return `duplicate` without applying any items. Whitespace and field order affect the digest. |
+| Previously committed batch UUID, different valid body or a different sender while the original device is active | Return 409. |
 | New HC record or strictly newer `hcLastModified` | Insert or update the parent and its batch provenance. An accepted HR version replaces the entire sample set. |
 | Equal or older HC version, or a version no newer than the ID's tombstone | Ignore the item, including its samples. Both insertion and update check the tombstone. |
 | Version newer than the ID's tombstone | Store it and clear `deleted_at`. The version already stored also counts, if it is newer than the tombstone, because the phone can read a rewritten record before it reaches the older deletion. Health Connect keeps the ID when an app deletes a record and writes it again. |
 | Delete whose recordType disagrees with any existing parent or tombstone for that hcId | Abort the whole batch with 409. |
-| Explicit delete with matching type or unknown ID | Store the first observation permanently and soft-delete the parent if it exists. Its samples remain archived and disappear from the live view. A repeated delete preserves the first observation. |
+| Explicit delete with matching type or unknown ID | The tombstone keeps the greatest `observedAt`, blocking versions up to that time. A visible parent gets that value as `deleted_at` when hidden. Later deletes leave that parent's timestamp alone. Its samples remain archived and disappear from the live view. |
 | Existing tap or focus UUID in a new batch | Compare all immutable event fields, excluding upload metadata. Identical content counts as a retry. Different content aborts the whole batch with 409. |
 | Focus session stored as `expired` or `unfinished`, now sent with a real outcome | Replace the outcome, end and distractions, and count it as updated. Those two outcomes are the phone's guess after losing contact with the watch. A guess that arrives after the real outcome is ignored. |
 | Sync gap | Insert one observation. Resending it in a new batch records another observation. |
@@ -121,7 +121,7 @@ A newly applied batch returns HTTP 200. Counts refer to **items**, so a parent w
 }
 ```
 
-`staleIgnored` includes tombstone-blocked upserts. `tombstoned` counts new tombstones even when the record has never arrived. `retried` counts identical immutable events and repeated deletes. An exact batch replay returns HTTP 200 with this body
+`staleIgnored` includes tombstone-blocked upserts. `tombstoned` counts deletes that create a tombstone or hide a visible parent. `retried` counts identical immutable events and other repeated deletes, even when they advance the tombstone. An exact batch replay returns HTTP 200 with this body
 
 ```json
 {"batchId":"f49cb306-f8d9-4e1e-bc62-cbee1e11d326","status":"duplicate"}
@@ -146,6 +146,6 @@ Errors use RFC 9457 `application/problem+json`. Item and sample indexes start at
 
 - The token needs the `upload` or `all` scope. A `read` token gets 403, and the phone then waits for a new token.
 - A timestamp more than one day ahead of the server's clock gets 400. Stored as `hcLastModified`, it would beat every later, correct version.
-- One upload is processed at a time and two may wait. Any further one gets 503, which the phone retries.
+- One upload is processed at a time and two may wait. Any further one gets 503, which the phone retries. Each ingestion statement has a 60-second limit. A database lock wait of 10 seconds returns 503.
 - One focus session may name at most 500 apps in `distractionsPerApp`, and a batch with more than 100 invalid counts gets 400 at once.
 - `observedAt` on a delete is the latest time the phone knows the record still existed, not the time it noticed the deletion. Otherwise a record written again before the phone looked would be ignored.

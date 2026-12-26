@@ -3,12 +3,16 @@ package com.kushal.focusorb.backend.ingest;
 import com.kushal.focusorb.backend.device.DeviceCredentials;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.concurrent.Semaphore;
+import org.hibernate.validator.HibernateValidatorFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -50,11 +54,12 @@ class BatchController {
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
 
-    BatchController(Validator validator, BatchWriter writer,
+    BatchController(ValidatorFactory factory, BatchWriter writer,
                     @Value("${focusorb.ingest.max-body-bytes}") int maxBodyBytes) {
         if (maxBodyBytes < 1) throw new IllegalArgumentException("max-body-bytes must be positive");
         this.maxBodyBytes = maxBodyBytes;
-        this.validator = validator;
+        // Only one indexed error reaches the phone, even if thousands of samples are invalid.
+        this.validator = factory.unwrap(HibernateValidatorFactory.class).usingContext().failFast(true).getValidator();
         this.writer = writer;
     }
 
@@ -109,18 +114,23 @@ class BatchController {
             throw badRequest(error.getPropertyPath() + " " + error.getMessage());
         }
         // Hash the exact bytes: re-serializing would erase differences in whitespace and field order.
-        return writer.apply(deviceId, DeviceCredentials.sha256(body), batch);
+        try {
+            return writer.apply(deviceId, DeviceCredentials.sha256(body), batch);
+        } catch (DataAccessException failure) {
+            // PostgreSQL reports lock timeouts as lock_not_available.
+            if (failure.getMostSpecificCause() instanceof SQLException sql && "55P03".equals(sql.getSQLState())) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Database is busy");
+            }
+            throw failure;
+        }
     }
 
     private static void checkSampleCounts(Batch batch) {
         if (batch.items() == null) return;
-        // Checked before validation, which would build an error for every single item.
         if (batch.items().size() > 1000) throw badRequest("items size must be between 1 and 1000");
         int total = 0;
         int invalidCounts = 0;
         for (int i = 0; i < batch.items().size(); i++) {
-            // Validation gets slower and slower with every error it collects, and a few thousand
-            // here would block all uploads for minutes. A real session has a handful of apps.
             if (batch.items().get(i) instanceof Batch.Focus focus) {
                 if (focus.distractionsPerApp().size() > 500) {
                     throw badRequest("items[" + i + "].distractionsPerApp exceeds 500 apps");

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kushal.focusorb.SessionHistoryStore.Entry
 import com.kushal.focusorb.insights.HeartRateLine
@@ -31,8 +32,10 @@ import com.kushal.focusorb.sync.core.sessionUuid
 import com.kushal.focusorb.ui.orb.Star
 import com.kushal.focusorb.ui.orb.scale
 import com.kushal.focusorb.ui.theme.Coral
+import com.kushal.focusorb.ui.time.clockPattern
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.sqrt
 
@@ -42,6 +45,7 @@ internal fun SessionRow(
     entry: Entry,
     running: Boolean,
     open: Boolean,
+    is24Hour: Boolean,
     labelFor: (String) -> String,
     heartRate: suspend (Instant, Instant) -> SleepResult<HeartRateLine>,
     onClick: () -> Unit
@@ -68,8 +72,8 @@ internal fun SessionRow(
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (entry.distractions > 0) Coral else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(entry.began.format(DateTimeFormatter.ofPattern("HH:mm")), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(sessionTime(entry, is24Hour), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
             }
             AnimatedVisibility(open) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -115,20 +119,35 @@ private fun SessionHeartRate(entry: Entry, heartRate: suspend (Instant, Instant)
     val reading by produceState<SleepResult<HeartRateLine>?>(null, entry.sessionId, entry.endedAt) {
         value = heartRate(start, end)
     }
-    // One height for every case, so the list doesn't jump when the reading arrives.
-    Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 4.dp).height(116.dp),
+    // Leave room for the chart while loading, but let messages wrap at large text sizes.
+    Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 4.dp).heightIn(min = 116.dp),
         contentAlignment = Alignment.CenterStart) {
         val line = (reading as? SleepResult.Available)?.value
-        if (line?.averageBpm != null && line.count >= 3) HeartRateChart(line, start, end)
-        else Text(when (reading) {
-            null -> ""
-            is SleepResult.Available -> "No heart rate was saved for this session. It can take a while to arrive from OnePlus Health."
-            is SleepResult.PermissionMissing -> "Allow heart rate in Settings, under Sync, to see it here."
-            SleepResult.Unavailable -> "This phone has no Health Connect, so there is no heart rate."
-            is SleepResult.Failed -> "Couldn't read your heart rate. Close the session and open it again to retry."
-        }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val message = heartRateMessage(reading)
+        if (line != null && message == null) HeartRateChart(line, start, end, Modifier.height(116.dp))
+        else Text(message.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+internal fun heartRateMessage(reading: SleepResult<HeartRateLine>?): String? = when (reading) {
+    null -> ""
+    is SleepResult.Available -> {
+        val line = reading.value
+        val average = line.averageBpm
+        when {
+            average == null -> "No heart rate was saved for this session. It can take a while to arrive from OnePlus Health."
+            line.count >= 3 -> null
+            line.count == 1 -> "One reading: ${Math.round(average)} beats a minute. Too few to draw a line."
+            else -> "Two readings: ${Math.round(average)} beats a minute on average. Too few to draw a line."
+        }
+    }
+    is SleepResult.PermissionMissing -> "Allow heart rate in Settings, under Sync, to see it here."
+    SleepResult.Unavailable -> "This phone has no Health Connect, so there is no heart rate."
+    is SleepResult.Failed -> "Couldn't read your heart rate. Close the session and open it again to retry."
+}
+
+internal fun sessionTime(entry: Entry, is24Hour: Boolean, locale: Locale = Locale.getDefault()): String =
+    entry.began.format(DateTimeFormatter.ofPattern(clockPattern(is24Hour), locale))
 
 private val Entry.uuid get() = UUID.fromString(sessionUuid(sessionId))
 private val Entry.flawless get() = outcome == Outcome.COMPLETED && isFlawless(plannedMinutes, distractions)

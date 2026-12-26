@@ -42,6 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.wear.compose.material.Scaffold
@@ -130,14 +133,6 @@ fun FocusOrbApp(isAmbient: Boolean, viewModel: FocusViewModel) {
         }
     }
 
-    LaunchedEffect(uiState.sessionState) {
-        if (uiState.sessionState == SessionState.RUNNING || uiState.sessionState == SessionState.PAUSED) {
-            OngoingActivityManager.startOngoingActivity(context)
-        } else {
-            OngoingActivityManager.stopOngoingActivity(context)
-        }
-    }
-
     LaunchedEffect(Unit) {
         viewModel.timerEvent.collect { event ->
             when (event) {
@@ -189,6 +184,21 @@ fun FocusOrbApp(isAmbient: Boolean, viewModel: FocusViewModel) {
         }
 
         val touch = remember { OrbTouch() }
+        fun tap() {
+            wrist.play(when (viewModel.uiState.value.sessionState) {
+                SessionState.IDLE, SessionState.PAUSED -> Feel.START
+                SessionState.RUNNING -> Feel.PAUSE
+                else -> Feel.TICK
+            })
+            viewModel.toggleSession()
+        }
+
+        fun hold() {
+            val now = viewModel.uiState.value.sessionState
+            wrist.play(if (now == SessionState.RUNNING || now == SessionState.PAUSED) Feel.GIVE_UP else Feel.HOLD)
+            if (now == SessionState.IDLE) touch.themes = true else viewModel.resetSession()
+        }
+
         val onDurationPage = pagerState.currentPage == 1
         LaunchedEffect(pagerState) {
             snapshotFlow { pagerState.currentPage == 1 && !pagerState.isScrollInProgress }.collect { touch.hidden = it }
@@ -215,24 +225,29 @@ fun FocusOrbApp(isAmbient: Boolean, viewModel: FocusViewModel) {
                                 .fillMaxSize()
                                 .background(Color.Black)
                                 .touchesOrb(touch)
+                                .semantics {
+                                    val tapLabel = when (uiState.sessionState) {
+                                        SessionState.IDLE -> "Start"
+                                        SessionState.RUNNING -> "Pause"
+                                        SessionState.PAUSED -> "Continue"
+                                        else -> "New session"
+                                    }
+                                    val holdLabel = when (uiState.sessionState) {
+                                        SessionState.IDLE -> "Change theme"
+                                        SessionState.RUNNING, SessionState.PAUSED -> "Give up"
+                                        else -> "New session"
+                                    }
+                                    onClick(tapLabel) {
+                                        tap()
+                                        true
+                                    }
+                                    onLongClick(holdLabel) {
+                                        hold()
+                                        true
+                                    }
+                                }
                                 .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onTap = {
-                                            wrist.play(when (viewModel.uiState.value.sessionState) {
-                                                SessionState.IDLE, SessionState.PAUSED -> Feel.START
-                                                SessionState.RUNNING -> Feel.PAUSE
-                                                else -> Feel.TICK
-                                            })
-                                            viewModel.toggleSession()
-                                        },
-                                        onLongPress = {
-                                            val now = viewModel.uiState.value.sessionState
-                                            wrist.play(if (now == SessionState.RUNNING || now == SessionState.PAUSED) Feel.GIVE_UP else Feel.HOLD)
-                                            // Nothing to give up yet, so holding it changes its look, like a watch face.
-                                            if (now == SessionState.IDLE) touch.themes = true
-                                            else viewModel.resetSession()
-                                        }
-                                    )
+                                    detectTapGestures(onTap = { tap() }, onLongPress = { hold() })
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -287,7 +302,7 @@ fun FocusOrb(
     val still = animationsOff()
     val context = LocalContext.current
 
-    LaunchedEffect(isCompleted, isAmbient) {
+    LaunchedEffect(isCompleted, isAmbient, still) {
         if (!isCompleted) {
             born.floatValue = -1f
             return@LaunchedEffect
@@ -297,10 +312,15 @@ fun FocusOrb(
         kotlinx.coroutines.delay(400)
         // Without animations the star is simply there.
         val fresh = born.floatValue < 0f
-        if (fresh) born.floatValue = if (still) Birth.WRITTEN else 0f
+        if (still) born.floatValue = Birth.WRITTEN else if (fresh) born.floatValue = 0f
         var last = withFrameNanos { it }
         // Only now, because this frame is the first one that anybody sees.
         if (fresh) Wrist(context).play(Feel.birth(currentDuration.starSize))
+        if (still) {
+            delay(((Birth.LEAVES - Birth.WRITTEN) * 1000).toLong())
+            onBorn()
+            return@LaunchedEffect
+        }
         while (born.floatValue < Birth.LENGTH) withFrameNanos { now ->
             // Once everything has settled, half the frames look the same and save battery.
             val resting = born.floatValue in Birth.WRITTEN..Birth.LEAVES

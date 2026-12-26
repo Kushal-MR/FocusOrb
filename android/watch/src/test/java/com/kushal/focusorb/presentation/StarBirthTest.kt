@@ -24,4 +24,13 @@ class StarBirthTest {
         times.filter { it in Birth.WRITTEN..Birth.LEAVES }.forEach { assertTrue(abs(Birth.star(it) - 1f) < 0.01f) }
         assertTrue(Birth.WRITTEN < Birth.LEAVES)
     }
+
+    @Test
+    fun stillCompletionHoldsTheFinishedPictureUntilGalaxyOpens() {
+        assertEquals(-1f, Birth.pictureTime(-1f, still = true), 0f)
+        for (t in listOf(0f, Birth.WRITTEN, Birth.LEAVES, Birth.LENGTH)) {
+            assertEquals(Birth.WRITTEN, Birth.pictureTime(t, still = true), 0f)
+            assertEquals(t, Birth.pictureTime(t, still = false), 0f)
+        }
+    }
 }

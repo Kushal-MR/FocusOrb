@@ -64,6 +64,8 @@ import com.kushal.focusorb.ui.theme.Line
 import com.kushal.focusorb.ui.theme.Night
 import com.kushal.focusorb.ui.theme.NightSurface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -111,7 +113,12 @@ fun FocusOrbDashboard() {
         }
     }
 
-    val history by remember(context) { SessionHistoryStore.history(context) }.collectAsState(emptyList())
+    val history by remember(context) {
+        SessionHistoryStore.history(context)
+            .map { entries -> entries.firstOrNull() to sessionLines(entries) }
+            .flowOn(Dispatchers.Default)
+    }.collectAsState(null to emptyList())
+    val (latest, lines) = history
     var openSessionId by remember { mutableStateOf<Long?>(null) }
 
     // Sessions that finished while the phone was out of the watch's reach.
@@ -122,7 +129,6 @@ fun FocusOrbDashboard() {
     }
 
     // Room can publish a start, pause or resume while this screen is already visible.
-    val latest = history.firstOrNull()
     LaunchedEffect(lifecycleOwner, latest?.sessionId, latest?.outcome, latest?.paused) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             // An update or reboot can kill the shield before its last poll.
@@ -210,7 +216,7 @@ fun FocusOrbDashboard() {
                 when (shown) {
                     Screen.TODAY -> TodayScreen(today, live, todayInsights, pastInsights?.let { usualMinutes(it.days) },
                         sleep, setupStatus.isComplete, galaxy, labelFor) { screen = Screen.SETTINGS }
-                    Screen.GALAXY -> GalaxyScreen(today, monthInsights, history, openSessionId, galaxy, galaxyList, labelFor,
+                    Screen.GALAXY -> GalaxyScreen(today, monthInsights, lines, openSessionId, galaxy, galaxyList, labelFor,
                         { start, end -> sleepRepository.heartRate(start, end) })
                     Screen.SETTINGS -> SettingsScreen(setupStatus, openSessionId != null, blocked, installedByPackage,
                         ::setBlocked, onAddApps = { screen = Screen.PICKER }, onBack = { screen = Screen.TODAY })

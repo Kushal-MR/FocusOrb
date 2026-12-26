@@ -41,42 +41,55 @@ object SessionMessage {
     fun safeExpiry(started: Started, now: Long): Long =
         minOf(started.expiresAt, now + started.plannedMinutes * 60_000L + CLOCK_SLACK_MS)
 
-    data class Started(val sessionId: Long, val expiresAt: Long, val plannedMinutes: Int)
-    data class Ended(val sessionId: Long, val outcome: Outcome)
+    data class Started(val sessionId: Long, val expiresAt: Long, val plannedMinutes: Int,
+        val revision: Int? = null, val offsetSeconds: Int? = null)
+    data class Ended(val sessionId: Long, val outcome: Outcome, val revision: Int? = null, val endedAt: Long? = null)
+    data class Live(val paused: Boolean, val started: Started, val pausedAt: Long? = null)
+    data class Result(val sessionId: Long, val outcome: Outcome, val plannedMinutes: Int, val endedAt: Long,
+        val offsetSeconds: Int? = null)
 
     fun decodeStarted(bytes: ByteArray): Started? {
-        if (bytes.size < 20) return null
+        if (bytes.size != 20 && bytes.size < 28) return null
         val buffer = ByteBuffer.wrap(bytes)
-        val started = Started(
-            sessionId = buffer.getLong(),
-            expiresAt = buffer.getLong(),
-            plannedMinutes = buffer.getInt()
-        )
-        return started.takeIf { it.sessionId > 0 && it.plannedMinutes in 1..MAX_MINUTES }
+        val started = Started(buffer.long, buffer.long, buffer.int,
+            if (buffer.remaining() >= 4) buffer.int else null,
+            if (buffer.remaining() >= 4) buffer.int else null)
+        return started.takeIf { it.sessionId > 0 && it.plannedMinutes in 1..MAX_MINUTES && (it.revision ?: 1) > 0 }
     }
 
-    /** How a session really ended, delivered even if the phone was out of reach at the time. */
-    data class Result(val sessionId: Long, val outcome: Outcome, val plannedMinutes: Int, val endedAt: Long)
+    fun decodeLive(bytes: ByteArray): Live? {
+        if (bytes.size < 29 || bytes[0].toInt() !in 0..1) return null
+        val started = decodeStarted(bytes.copyOfRange(1, bytes.size)) ?: return null
+        val pausedAt = if (bytes.size >= 37) ByteBuffer.wrap(bytes, 29, 8).long.takeIf { it > 0 } else null
+        return Live(bytes[0].toInt() == 1, started, pausedAt)
+    }
 
-    /** Null for anything damaged or impossible. The server would refuse a time in the future. */
-    fun decodeResult(bytes: ByteArray, now: Long): Result? {
+    fun decodeEnded(bytes: ByteArray): Ended? {
+        if (bytes.size != 9 && bytes.size < 21) return null
+        val buffer = ByteBuffer.wrap(bytes)
+        val id = buffer.long
+        val outcome = Outcome.fromCode(buffer.get()) ?: return null
+        val ended = Ended(id, outcome, if (buffer.remaining() >= 4) buffer.int else null,
+            if (buffer.remaining() >= 8) buffer.long else null)
+        return ended.takeIf { it.sessionId > 0 && (it.revision ?: 1) > 0 }
+    }
+
+    fun endTime(start: Long, endedAt: Long?, now: Long): Long =
+        endedAt?.takeIf { it in start..(now + CLOCK_SLACK_MS) } ?: now
+
+    fun plausibleEnd(result: Result, now: Long) = result.endedAt <= now + CLOCK_SLACK_MS
+
+    fun plausibleStart(id: Long, now: Long) = id in 1..(now + CLOCK_SLACK_MS)
+
+    /** Check structure separately from clock skew. A future result may be readable tomorrow. */
+    fun decodeResult(bytes: ByteArray): Result? {
         if (bytes.size < 21) return null
         val buffer = ByteBuffer.wrap(bytes)
-        val sessionId = buffer.getLong()
-        val outcome = Outcome.fromCode(buffer.get())?.takeIf { it != Outcome.PAUSED } ?: return null
-        val result = Result(sessionId, outcome, buffer.getInt(), buffer.getLong())
-        return result.takeIf {
-            sessionId > 0 && it.plannedMinutes in 1..MAX_MINUTES && it.endedAt in sessionId..(now + CLOCK_SLACK_MS)
-        }
+        val id = buffer.long
+        val outcome = Outcome.fromCode(buffer.get())?.takeUnless { it == Outcome.PAUSED } ?: return null
+        val result = Result(id, outcome, buffer.int, buffer.long, if (buffer.remaining() >= 4) buffer.int else null)
+        return result.takeIf { id > 0 && it.plannedMinutes in 1..MAX_MINUTES && it.endedAt >= id }
     }
 
     fun distraction(sessionId: Long): ByteArray = ByteBuffer.allocate(8).putLong(sessionId).array()
-
-    fun decodeEnded(bytes: ByteArray): Ended? {
-        if (bytes.size < 9) return null
-        val buffer = ByteBuffer.wrap(bytes)
-        val sessionId = buffer.getLong()
-        val outcome = Outcome.fromCode(buffer.get()) ?: return null
-        return Ended(sessionId, outcome)
-    }
 }

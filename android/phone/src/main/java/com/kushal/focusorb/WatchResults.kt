@@ -1,11 +1,8 @@
 package com.kushal.focusorb
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
 import com.google.android.gms.tasks.Tasks
-import com.google.android.gms.wearable.DataClient
-import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import java.util.concurrent.TimeUnit
 
@@ -21,25 +18,70 @@ object WatchResults {
     const val PATH = "/session_result"
     private const val TIMEOUT_S = 10L
 
+    private const val LIVE = "/session_live"
+
+    /** Only acknowledge a readable result after the save returns successfully. */
+    internal fun consume(result: SessionMessage.Result?, now: Long, save: (SessionMessage.Result) -> Unit): Boolean {
+        if (result == null) return true
+        // Two clocks never agree to the second. Only a real difference has to wait, and until then nothing is deleted.
+        if (!SessionMessage.plausibleEnd(result, now)) return false
+        save(result)
+        return true
+    }
+
     /** Blocks, so call it from a background thread. */
     fun collect(context: Context) {
         try {
             val client = Wearable.getDataClient(context)
-            val uri = Uri.Builder().scheme(PutDataRequest.WEAR_URI_SCHEME).path(PATH).build()
-            val items = Tasks.await(client.getDataItems(uri, DataClient.FILTER_PREFIX), TIMEOUT_S, TimeUnit.SECONDS)
-            // Copied out first: the buffer must be released, also when saving fails.
-            val waiting = try { items.map { it.uri to it.data } } finally { items.release() }
+            // There are only ever a few items, all of them this app's own.
+            val items = Tasks.await(client.dataItems, TIMEOUT_S, TimeUnit.SECONDS)
+            val waiting = try {
+                items.mapNotNull { item ->
+                    try {
+                        item.uri to (item.data ?: ByteArray(0))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not read a watch item", e)
+                        null
+                    }
+                }
+            } finally {
+                items.release()
+            }
+
+            // A stale live item must never re-arm a session whose result arrived with it.
+            val finished = mutableSetOf<Long>()
             for ((item, data) in waiting) {
-                val result = SessionMessage.decodeResult(data ?: ByteArray(0), System.currentTimeMillis())
-                if (result != null) SessionSignalHandler.onResult(context, result)
-                else Log.w(TAG, "Dropping an unreadable session result")
-                Tasks.await(client.deleteDataItems(item), TIMEOUT_S, TimeUnit.SECONDS)
+                if (item.path?.startsWith("$PATH/") != true) continue
+                try {
+                    val result = SessionMessage.decodeResult(data)
+                    if (result != null) finished.add(result.sessionId)
+                    val remove = consume(result, System.currentTimeMillis()) { SessionSignalHandler.onResult(context, it) }
+                    if (remove) Tasks.await(client.deleteDataItems(item), TIMEOUT_S, TimeUnit.SECONDS)
+                } catch (e: InterruptedException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not save or acknowledge a watch result", e)
+                }
+            }
+            for ((item, data) in waiting) {
+                if (item.path != LIVE) continue
+                val live = SessionMessage.decodeLive(data) ?: continue
+                val start = live.started
+                if (start.sessionId in finished) continue
+                try {
+                    if (live.paused) {
+                        val pause = SessionMessage.Ended(start.sessionId, SessionMessage.Outcome.PAUSED,
+                            start.revision, live.pausedAt)
+                        SessionSignalHandler.onEnded(context, pause, start)
+                    } else SessionSignalHandler.onStarted(context, start)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not apply a live session", e)
+                }
             }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
         } catch (e: Exception) {
-            // No watch, or Play services is busy. The items stay where they are for next time.
-            Log.w(TAG, "Could not collect session results", e)
+            Log.w(TAG, "Could not collect watch sessions", e)
         }
     }
 }

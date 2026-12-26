@@ -56,6 +56,8 @@ function promptForToken(message = "") {
     rememberToken(null);
     dashboard.hidden = true;
     chartRows = [];
+    document.querySelector("#average-sleep").textContent = "";
+    document.querySelector("#nights-recorded").textContent = "";
     svg.replaceChildren();
     nightRows.replaceChildren();
     chartDetail.textContent = detailPrompt;
@@ -245,7 +247,12 @@ tokenForm.addEventListener("submit", event => {
     tokenInput.value = "";
     loadNights();
 });
-forgetButton.addEventListener("click", () => promptForToken());
+const signOut = new BroadcastChannel("focusorb.forget-token");
+signOut.onmessage = () => promptForToken();
+forgetButton.addEventListener("click", () => {
+    promptForToken();
+    signOut.postMessage("forget");
+});
 retryButton.addEventListener("click", loadNights);
 new ResizeObserver(() => {
     if (!dashboard.hidden && !chart.hidden && svg.clientWidth !== chartWidth) drawChart();

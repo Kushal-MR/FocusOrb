@@ -84,11 +84,14 @@ internal const val SHARPNESS = 0.7f
 /** How much the orb strains just before it bursts. */
 private const val SWELL = 1.03f
 
+internal fun orbDrawsFrames(moving: Boolean, hidden: Boolean, covered: Boolean, frozen: Boolean) =
+    moving && !hidden && !covered && !frozen
+
 /** What the orb has been through: the finger that pushes its liquid, and its cracks. Outlives a moment of the screen being off. */
 @Stable
 class OrbTouch {
     /** Another page covers the orb, so it needn't move. */
-    var hidden = false
+    var hidden by mutableStateOf(false)
     /** The themes are being shown. They have this orb among them, so the one behind them disappears. */
     var themes by mutableStateOf(false)
     /** How far the liquid has flowed. */
@@ -250,17 +253,17 @@ internal fun BoxScope.WatchOrb(state: SessionState, progress: Float, health: Int
         val screen = constraints.maxWidth.toFloat()
         SideEffect { touch.screen = screen }
         val now by rememberUpdatedState(state)
-        LaunchedEffect(moving, screen) {
-            // Older watches draw a still orb. The frame loop would only drain them.
-            if (!moving) return@LaunchedEffect
+        val drawFrames = orbDrawsFrames(moving, touch.hidden, touch.themes, frozen)
+        LaunchedEffect(drawFrames, screen) {
+            // Start with a fresh frame time when the orb comes back into view.
+            if (!drawFrames) return@LaunchedEffect
             var last = withFrameNanos { it }
             while (true) withFrameNanos { frame ->
                 // Slow liquid looks the same at 30 frames a second, which saves battery. Under a finger, or when
                 // something happens to it, every frame counts.
                 val gap = if (touch.active || alarm.isRunning || now == SessionState.COMPLETED) 0L else 28_000_000L
                 val elapsed = frame - last
-                if (frozen || touch.hidden || touch.themes) last = frame
-                else if (elapsed > gap) {
+                if (elapsed > gap) {
                     last = frame
                     // A long gap means the app was hidden. Don't jump ahead.
                     val seconds = (elapsed / 1e9f).coerceAtMost(0.1f)

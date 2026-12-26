@@ -6,6 +6,7 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -77,6 +78,13 @@
                 android:value="Detects distracting foreground apps during a focus session started from the paired watch" />
         </service>
 
+        <receiver android:name=".SessionRecoveryReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".WatchListenerService"
             android:exported="true">
@@ -97,6 +105,10 @@
                     android:scheme="wear"
                     android:host="*"
                     android:pathPrefix="/session_result" />
+                <data
+                    android:scheme="wear"
+                    android:host="*"
+                    android:path="/session_live" />
             </intent-filter>
         </service>
     </application>

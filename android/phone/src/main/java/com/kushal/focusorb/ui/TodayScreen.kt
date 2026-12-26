@@ -1,5 +1,6 @@
 package com.kushal.focusorb.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -31,12 +33,14 @@ import com.kushal.focusorb.ui.orb.ORB_RADIUS_FRACTION
 import com.kushal.focusorb.ui.orb.OrbState
 import com.kushal.focusorb.ui.orb.RollingCounter
 import com.kushal.focusorb.ui.theme.Coral
+import com.kushal.focusorb.ui.time.clockPattern
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val ORB_AREA = 290.dp
 
@@ -173,7 +177,8 @@ private fun LastNight(sleep: SleepResult<List<SleepDay>>?, today: LocalDate) {
             val night = day?.night
             val short = shortSleepMinutes(day)
             when {
-                night != null -> Fact("Last night", duration(night.asleepMinutes), bedToWake(night))
+                night != null -> Fact("Last night", duration(night.asleepMinutes),
+                    bedToWake(night, DateFormat.is24HourFormat(LocalContext.current)))
                 short != null -> Fact("Last night", "Short sleep", "${duration(short)} in all, no stretch of 3 hours")
                 else -> Fact("Last night", "Not here yet", "It appears after OnePlus Health saves your sleep")
             }
@@ -189,12 +194,11 @@ private fun LastNight(sleep: SleepResult<List<SleepDay>>?, today: LocalDate) {
 internal fun shortSleepMinutes(day: SleepDay?): Long? =
     day?.takeIf { it.night == null && it.naps.isNotEmpty() }?.naps?.sumOf { it.asleepMinutes }
 
-private fun bedToWake(night: SleepBlock) =
-    timeOf(night.start.toEpochMilli(), ZoneOffset.ofTotalSeconds(night.startOffsetSeconds)) + " to " +
-        timeOf(night.end.toEpochMilli(), ZoneOffset.ofTotalSeconds(night.endOffsetSeconds))
-
-internal fun timeOf(millis: Long, zone: ZoneId): String =
-    DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(millis).atZone(zone))
+internal fun bedToWake(night: SleepBlock, is24Hour: Boolean, locale: Locale = Locale.getDefault()): String {
+    val time = DateTimeFormatter.ofPattern(clockPattern(is24Hour), locale)
+    return time.format(night.start.atOffset(ZoneOffset.ofTotalSeconds(night.startOffsetSeconds))) + " to " +
+        time.format(night.end.atOffset(ZoneOffset.ofTotalSeconds(night.endOffsetSeconds)))
+}
 
 /** One line of information, straight on the background. */
 @Composable

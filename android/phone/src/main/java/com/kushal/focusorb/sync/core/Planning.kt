@@ -47,8 +47,8 @@ fun realDeletions(upserted: Set<String>, deleted: List<String>): List<String> = 
 /** The latest time at which a newly reported deletion had certainly not happened yet. Health
  * Connect does not say when a record was deleted, and sending "now" would make the server
  * ignore a record that was written again before we looked. */
-fun deletedAfter(scanEnd: Instant, lastSuccess: Instant?): Instant =
-    if (lastSuccess != null && lastSuccess > scanEnd) lastSuccess else scanEnd
+fun deletedAfter(scanEnd: Instant, lastSuccess: Instant?, observed: Instant): Instant =
+    minOf(maxOf(scanEnd, lastSuccess ?: scanEnd), observed) // The phone clock may have gone back.
 
 fun windowEnd(start: Instant, end: Instant): Instant = minOf(start.plus(7, ChronoUnit.DAYS), end)
 fun recoveryStart(lastSuccess: Instant?, oldest: Instant, end: Instant): Instant =

@@ -1,6 +1,8 @@
 package com.kushal.focusorb.presentation
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
 import android.util.Log
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
@@ -8,102 +10,101 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
 
 /**
- * PhoneBridgeManager — Watch-to-phone session signaling.
+ * Tells the phone about the session, in the format described in [SessionMessage].
  *
- * Sends "/session_started" and "/session_ended" messages to all connected
- * phone nodes so the phone's FocusShieldService knows when to activate and
- * deactivate monitoring. Payloads are built by [SessionMessage].
- *
- * All I/O runs on [Dispatchers.IO].
+ * It has its own scope, because closing the app cancels the view model's, and with it the very message that says
+ * the session is over.
  */
-object PhoneBridgeManager {
-
+internal object PhoneBridgeManager {
     private const val TAG = "PhoneBridge"
-
-    const val PATH_SESSION_STARTED = "/session_started"
-    const val PATH_SESSION_ENDED = "/session_ended"
-    const val PATH_SESSION_RESULT = "/session_result"
-
-    /**
-     * Sends go out one at a time, in the order they were requested.
-     *
-     * Each send is launched in its own coroutine, so without this a quick
-     * pause-then-resume could race and deliver "started" before "ended" —
-     * leaving the phone convinced the session is over while the watch runs.
-     * [Mutex] is fair, so waiters are served first-come, first-served, and the
-     * lock is taken before any suspension so call order is preserved.
-     */
+    private const val LIVE = "/session_live"
+    private const val RESULTS = "/session_result"
+    private const val PENDING = "pending_results_v1"
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sendLock = Mutex()
 
-    /**
-     * Sends outlive the screen. Closing the app cancels the view model's own scope, and with it
-     * the very message that says the session is over.
-     */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // One at a time, in the order they were asked for. Otherwise a quick pause and resume could arrive the wrong way round.
+    private fun send(block: suspend () -> Unit): Job = scope.launch { sendLock.withLock { block() } }
 
-    fun launch(block: suspend PhoneBridgeManager.() -> Unit) {
-        scope.launch { block() }
-    }
-
-    /**
-     * Leaves a finished session for the phone as a data item. Unlike a message it is stored on
-     * the watch, arrives whenever the phone is next in reach, and stays until the phone deletes it.
-     */
-    suspend fun saveResult(context: Context, sessionId: Long, payload: ByteArray) {
-        try {
-            val request = PutDataRequest.create("$PATH_SESSION_RESULT/$sessionId").setData(payload).setUrgent()
-            Wearable.getDataClient(context).putDataItem(request).await()
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not store the result of session $sessionId: ${e.message}")
+    fun publish(context: Context, session: SavedSession, now: Long, restored: Boolean) {
+        val started = SessionMessage.started(session.id, session.wallDeadline + 60_000L, session.minutes,
+            session.revision, session.offsetSeconds)
+        send {
+            put(context, LIVE, SessionMessage.live(started, session.pausedAt))
+            if (!restored) {
+                if (session.paused) {
+                    broadcast(context, "/session_ended", SessionMessage.ended(session.id,
+                        SessionMessage.Outcome.PAUSED, session.revision, now))
+                } else broadcast(context, "/session_started", started)
+            }
         }
     }
 
-    /** Tells the phone to START monitoring for distractions. */
-    suspend fun sendSessionStarted(context: Context, payload: ByteArray) {
-        broadcastMessage(context, PATH_SESSION_STARTED, payload)
+    // Both the terminal edit and acknowledgements run on main, so neither can lose the other's changes.
+    private fun pending(prefs: SharedPreferences) = PendingResults(prefs.getString(PENDING, null))
+
+    fun enqueue(prefs: SharedPreferences, edit: SharedPreferences.Editor, result: ByteArray) {
+        edit.putString(PENDING, pending(prefs).adding(result))
     }
 
-    /** Tells the phone to STOP monitoring for distractions. */
-    suspend fun sendSessionEnded(context: Context, payload: ByteArray) {
-        broadcastMessage(context, PATH_SESSION_ENDED, payload)
-    }
-
-    /** Broadcasts [payload] on [path] to every connected node. */
-    private suspend fun broadcastMessage(context: Context, path: String, payload: ByteArray) {
-        sendLock.withLock {
-            withContext(Dispatchers.IO) {
+    fun flush(context: Context, prefs: SharedPreferences, idle: Boolean, ended: ByteArray? = null,
+              after: () -> Unit = {}) {
+        // Snapshot now. A later session may finish before this gets the lock.
+        val waiting = pending(prefs)
+        val sending = send {
+            var latestStored = true
+            for (entry in waiting.entries) {
+                if (entry !in pending(prefs).entries) continue
+                val (id, bytes) = waiting.payload(entry) ?: continue
+                latestStored = put(context, "$RESULTS/$id", bytes)
+                if (latestStored) prefs.edit().putString(PENDING, pending(prefs).without(entry)).commit()
+            }
+            if (idle && latestStored) {
+                // Also cleans up after a crash between storing the result and deleting the live item.
                 try {
-                    val nodes = Wearable.getNodeClient(context)
-                        .connectedNodes
-                        .await()
-
-                    if (nodes.isEmpty()) {
-                        Log.w(TAG, "No connected nodes — '$path' signal dropped.")
-                        return@withContext
-                    }
-
-                    val messageClient = Wearable.getMessageClient(context)
-
-                    for (node in nodes) {
-                        try {
-                            messageClient
-                                .sendMessage(node.id, path, payload)
-                                .await()
-                            Log.d(TAG, "Sent '$path' → ${node.displayName} (${node.id})")
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Failed to send '$path' to ${node.displayName}: ${e.message}")
-                        }
-                    }
+                    val uri = Uri.Builder().scheme(PutDataRequest.WEAR_URI_SCHEME).path(LIVE).build()
+                    Wearable.getDataClient(context).deleteDataItems(uri).await()
                 } catch (e: Exception) {
-                    Log.e(TAG, "Node discovery failed for '$path': ${e.message}")
+                    Log.w(TAG, "Could not clear the live session", e)
                 }
             }
+            if (ended != null) broadcast(context, "/session_ended", ended)
+        }
+        scope.launch {
+            withTimeoutOrNull(10_000) { sending.join() }
+            after()
+        }
+    }
+
+    private suspend fun put(context: Context, path: String, payload: ByteArray): Boolean = try {
+        val request = PutDataRequest.create(path).setData(payload).setUrgent()
+        Wearable.getDataClient(context).putDataItem(request).await()
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not store $path", e)
+        false
+    }
+
+    private suspend fun broadcast(context: Context, path: String, payload: ByteArray) {
+        try {
+            val nodes = Wearable.getNodeClient(context).connectedNodes.await()
+            val client = Wearable.getMessageClient(context)
+            for (node in nodes) {
+                try {
+                    client.sendMessage(node.id, path, payload).await()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not send $path", e)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Node discovery failed for $path", e)
         }
     }
 }

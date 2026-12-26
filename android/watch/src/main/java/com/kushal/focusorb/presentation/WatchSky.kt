@@ -1,6 +1,7 @@
 package com.kushal.focusorb.presentation
 
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Canvas
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +78,7 @@ import com.kushal.focusorb.ui.orb.starSeed
 import com.kushal.focusorb.ui.orb.stardust
 import com.kushal.focusorb.ui.theme.LocalLook
 import com.kushal.focusorb.ui.theme.Look
+import com.kushal.focusorb.ui.time.clockPattern
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -189,7 +193,7 @@ private class SkyState {
     var globe = Turning(0f)
     /** 0 while the sky is being moved: then there is nothing in the way. */
     var words = 1f
-    var dragging = false
+    var dragging by mutableStateOf(false)
     private var calm = 1f
     var time = 0f
     var age = 0f
@@ -223,7 +227,9 @@ private class SkyState {
         push.strength += ((if (finger != null && !still) 1f else 0f) - push.strength) * ease(0.2f)
         globe.advance(seconds, finger != null, still)
         calm = if (selected == null && (dragging || globe.moving)) 0f else calm + seconds
-        words += ((if (calm > 0.35f || selected != null) 1f else 0f) - words) * ease(0.16f)
+        words = if (still) {
+            if (dragging) 0f else 1f
+        } else words + ((if (calm > 0.35f || selected != null) 1f else 0f) - words) * ease(0.16f)
         for (star in stars) star.advance(seconds, time, age, width, push, globe, words, selected, still)
         paintSome()
     }
@@ -341,7 +347,7 @@ internal fun WatchSky(stars: List<EarnedStar>, newborn: Boolean, onClose: () -> 
             SmallStars(look, state, width)
             for (star in state.old) key(star) { OneStar(star, look, state, true, width) }
             for (star in state.stars) key(star) { OneStar(star, look, state, false, width) }
-            SkyWords(sky, state, zone, width)
+            SkyWords(sky, state, zone, width, still)
             if (skies.size > 1) MonthDots(skies.size, index, state)
         }
         CloseButton({ close() }, Modifier.align(Alignment.TopCenter).graphicsLayer {
@@ -492,12 +498,17 @@ private fun cloud(colour: Color): ImageBitmap {
     }, side, side, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-private val EARNED: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
+internal fun earnedTime(session: Long, zone: ZoneId, is24Hour: Boolean): String =
+    DateTimeFormatter.ofPattern("d MMM, " + clockPattern(is24Hour), Locale.ENGLISH)
+        .format(Instant.ofEpochMilli(session).atZone(zone))
+
 private fun starCount(count: Int) = if (count == 1) "1 star" else "$count stars"
+
+private data class SkyCaption(val title: String, val detail: String, val longTime: Boolean = false)
 
 /** The month and what it holds, or the star that was tapped. */
 @Composable
-private fun BoxScope.SkyWords(sky: Sky?, state: SkyState, zone: ZoneId, width: Float) {
+private fun BoxScope.SkyWords(sky: Sky?, state: SkyState, zone: ZoneId, width: Float, still: Boolean) {
     if (sky == null) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Your sky is clear", style = MaterialTheme.typography.title3)
@@ -507,12 +518,19 @@ private fun BoxScope.SkyWords(sky: Sky?, state: SkyState, zone: ZoneId, width: F
         return
     }
     val star = state.selected
-    val words = if (star == null) sky.title to "${starCount(sky.stars.size)}, ${if (sky.minutes < 600) hoursAndMinutes(sky.minutes) else "${sky.minutes / 60} h"}"
-        else "${star.earned.minutes} min" to (star.earned.session?.let { EARNED.format(Instant.ofEpochMilli(it).atZone(zone)) } ?: "An earlier session")
+    val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+    val words = if (star == null) {
+        val total = if (sky.minutes < 600) hoursAndMinutes(sky.minutes) else "${sky.minutes / 60} h"
+        SkyCaption(sky.title, "${starCount(sky.stars.size)}, $total")
+    } else {
+        val session = star.earned.session
+        SkyCaption("${star.earned.minutes} min", session?.let { earnedTime(it, zone, is24Hour) } ?: "An earlier session",
+            longTime = session != null && !is24Hour)
+    }
     // Old words leave before new ones come, so they never lie on top of each other.
     var shown by remember { mutableStateOf(words) }
     val light = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(words) {
+    if (!still) LaunchedEffect(words) {
         suspend fun fade(to: Float, seconds: Float) {
             val from = light.floatValue
             val start = withFrameNanos { it }
@@ -522,14 +540,24 @@ private fun BoxScope.SkyWords(sky: Sky?, state: SkyState, zone: ZoneId, width: F
         shown = words
         fade(1f, 0.35f)
     }
-    val top = with(LocalDensity.current) { (width * SKY_WORDS_Y).toDp() }
-    Column(Modifier.align(Alignment.TopCenter).offset(y = top).graphicsLayer {
-        state.frame
-        alpha = light.floatValue * state.words
+    val shownWords = if (still) words else shown
+    val screen = with(LocalDensity.current) { width.toDp() }
+    // A longer timestamp can wrap upwards, away from the narrow bottom of the round screen.
+    val placement = if (shownWords.longTime) {
+        Modifier.align(Alignment.BottomCenter).padding(bottom = screen * 0.10f).widthIn(max = screen * 0.60f)
+    } else Modifier.align(Alignment.TopCenter).offset(y = screen * SKY_WORDS_Y)
+    Column(placement.graphicsLayer {
+        alpha = if (still) {
+            if (state.dragging) 0f else 1f
+        } else {
+            state.frame
+            light.floatValue * state.words
+        }
     },
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(shown.first, style = MaterialTheme.typography.title3)
-        Text(shown.second, style = MaterialTheme.typography.caption1, color = MaterialTheme.colors.onSurfaceVariant)
+        Text(shownWords.title, style = MaterialTheme.typography.title3, textAlign = TextAlign.Center)
+        Text(shownWords.detail, style = MaterialTheme.typography.caption1, color = MaterialTheme.colors.onSurfaceVariant,
+            textAlign = TextAlign.Center)
     }
 }
 

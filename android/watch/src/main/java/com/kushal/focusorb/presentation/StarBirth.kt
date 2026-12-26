@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -35,6 +39,7 @@ import com.kushal.focusorb.ui.orb.DustWords
 import com.kushal.focusorb.ui.orb.Sparks
 import com.kushal.focusorb.ui.orb.StarPainter
 import com.kushal.focusorb.ui.orb.WritingDust
+import com.kushal.focusorb.ui.orb.animationsOff
 import com.kushal.focusorb.ui.orb.burstOfDust
 import com.kushal.focusorb.ui.orb.starSeed
 import com.kushal.focusorb.ui.theme.LocalLook
@@ -59,6 +64,8 @@ internal object Birth {
     /** The words leave. Then the galaxy opens around the star, and it flies to its place there. */
     const val LEAVES = 6.6f
     const val LENGTH = LEAVES + 0.45f
+
+    fun pictureTime(t: Float, still: Boolean): Float = if (still && t >= 0f) WRITTEN else t
 
     /** The orb's size: it breathes in, then its light falls inwards, faster and faster. */
     fun orb(t: Float): Float = when {
@@ -86,6 +93,11 @@ internal const val STAR_PIXELS = 340f
 @Composable
 internal fun BoxScope.StarBirth(session: Long, duration: SessionDuration, health: Int, touch: OrbTouch, seconds: () -> Float) {
     val look = LocalLook.current
+    val still = animationsOff()
+    val latestSeconds by rememberUpdatedState(seconds)
+    // Hold the finished picture until the parent opens Galaxy.
+    val held by remember { derivedStateOf(structuralEqualityPolicy()) { Birth.pictureTime(latestSeconds(), still = true) } }
+    val time = if (still) ({ held }) else seconds
     val seed = remember(session) { starSeed(UUID.fromString(sessionUuid(session))) }
     val hits = 3 - health
     val incoming = remember(session) { Random(session).let { r -> List(110) { Incoming(r) } } }
@@ -98,7 +110,7 @@ internal fun BoxScope.StarBirth(session: Long, duration: SessionDuration, health
         val ball = width * ORB_BALL_RADIUS
         val home = Offset(width / 2, width * ORB_CENTRE_Y)
         Canvas(Modifier.fillMaxSize().graphicsLayer()) {
-            val t = seconds()
+            val t = time()
             if (t <= 0f) return@Canvas
             val centre = home
             if (t < Birth.LIT) {
@@ -124,22 +136,22 @@ internal fun BoxScope.StarBirth(session: Long, duration: SessionDuration, health
             Spacer(Modifier.align(Alignment.TopCenter).offset { IntOffset(0, (home.y - painted / 2).roundToInt()) }
                 .requiredSize(with(LocalDensity.current) { painted.toDp() }).graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
-                    val t = seconds()
+                    val t = time()
                     scaleX = Birth.star(t) * full / painted
                     scaleY = scaleX
                     alpha = if (t < Birth.LIT) 0f else ((t - Birth.LIT) / 0.06f).coerceIn(0f, 1f)
                 }.drawBehind {
                     drawIntoCanvas {
                         StarPainter.draw(it.nativeCanvas, look, size.width / 2, size.height / 2, size.width / 2, seed, duration.starSize.ordinal,
-                            isFlawless(duration.minutes, hits), 7f + seconds(), 1f,
+                            isFlawless(duration.minutes, hits), 7f + time(), 1f,
                             if (touch.step >= 0) touch.motion.sloshX else 0f, touch.motion.sloshY)
                     }
                 })
         }
         val colours = MaterialTheme.colors
-        val since = { seconds() - Birth.LIT }
+        val since = { time() - Birth.LIT }
         Column(Modifier.align(Alignment.TopCenter).offset(y = maxWidth * STAR_WORDS_Y).graphicsLayer {
-            alpha = 1 - ((seconds() - Birth.LEAVES) / 0.45f).coerceIn(0f, 1f)
+            alpha = 1 - ((time() - Birth.LEAVES) / 0.45f).coerceIn(0f, 1f)
         }, horizontalAlignment = Alignment.CenterHorizontally) {
             DustWords("${duration.minutes} min focused", MaterialTheme.typography.title3.copy(color = colours.onBackground), look, dust,
                 home, ball, since, Birth.WORDS_AT - Birth.LIT)

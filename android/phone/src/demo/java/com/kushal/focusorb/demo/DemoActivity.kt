@@ -31,7 +31,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -66,7 +65,7 @@ class DemoActivity : ComponentActivity() {
     }
 
     @androidx.compose.runtime.Composable
-    private fun Action(label: String, watch: Boolean = false, block: (Context) -> Unit) {
+    private fun Action(label: String, watch: Boolean = false, block: suspend (Context) -> Unit) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         FilledTonalButton(modifier = Modifier.fillMaxWidth(), onClick = {
@@ -82,6 +81,15 @@ class DemoActivity : ComponentActivity() {
             }
         }) { Text(label) }
     }
+}
+
+private val today = listOf(190L to 40, 130L to 20, 75L to 60)
+
+internal fun todaySessionStarts(now: Instant, zone: ZoneId): List<Instant> {
+    val midnight = now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant()
+    if (now < midnight.plusMillis(today.lastIndex.toLong())) return emptyList()
+    // The database uses millisecond starts as session IDs, so give each star its own time.
+    return today.mapIndexed { index, (ago, _) -> maxOf(now.minusSeconds(ago * 60), midnight.plusMillis(index.toLong())) }
 }
 
 private object Demo {
@@ -111,27 +119,35 @@ private object Demo {
         Fake(16, "20:45", 60, apps = mapOf(YOUTUBE to 2)),
         Fake(18, "18:20", 30)
     )
-    // Counted back from now, so today is never empty and never in the future.
-    private val today = listOf(190L to 40, 130L to 20, 75L to 60)
-
-    fun fill(context: Context) {
+    suspend fun fill(context: Context) {
         empty(context)
         val zone = ZoneId.systemDefault()
-        month.forEach {
-            save(context, LocalDate.now().minusDays(it.daysAgo).atTime(LocalTime.parse(it.time)).atZone(zone).toInstant(),
-                it.minutes, it.outcome, it.apps)
+        var now = Instant.now()
+        var starts = todaySessionStarts(now, zone)
+        // At the first instant of the day there may not yet be three distinct millisecond starts.
+        while (starts.isEmpty()) {
+            delay(2)
+            now = Instant.now()
+            starts = todaySessionStarts(now, zone)
         }
-        today.forEachIndexed { index, (ago, minutes) ->
-            save(context, Instant.now().minusSeconds(ago * 60), minutes, Outcome.COMPLETED,
-                if (index == 1) mapOf(INSTAGRAM to 1) else emptyMap())
+        val date = now.atZone(zone).toLocalDate()
+        month.forEach {
+            save(context, date.minusDays(it.daysAgo).atTime(LocalTime.parse(it.time)).atZone(zone).toInstant(),
+                it.minutes, it.outcome, it.apps, zone, now)
+        }
+        today.forEachIndexed { index, (_, minutes) ->
+            save(context, starts[index], minutes, Outcome.COMPLETED,
+                if (index == 1) mapOf(INSTAGRAM to 1) else emptyMap(), zone, now)
         }
     }
 
-    private fun save(context: Context, start: Instant, minutes: Int, outcome: Outcome, apps: Map<String, Int>) {
+    private fun save(context: Context, start: Instant, minutes: Int, outcome: Outcome, apps: Map<String, Int>,
+        zone: ZoneId, now: Instant) {
         val id = start.toEpochMilli()
         val length = if (outcome == Outcome.COMPLETED || outcome == Outcome.EXPIRED) minutes else minutes / 2
+        val end = minOf(now.toEpochMilli(), id + length * 60_000L)
         SyncDatabase.get(context).dao().save(Session(sessionUuid(id), id,
-            ZoneId.systemDefault().rules.getOffset(start).totalSeconds, minutes, id + length * 60_000L, outcome.name,
+            zone.rules.getOffset(start).totalSeconds, minutes, end, outcome.name,
             apps.values.sum(), JSONObject(apps).toString()))
     }
 
@@ -144,6 +160,7 @@ private object Demo {
         val now = System.currentTimeMillis()
         val id = now - alreadyRunMs
         // The app shows the newest session. One that began in the past must not hide behind a later try.
+        SessionStateStore.record(context, 0, 0, 0, null, active = false)
         SyncDatabase.get(context).openHelper.writableDatabase.execSQL("DELETE FROM focus_session WHERE startedAt > $id")
         SessionSignalHandler.onStarted(context, SessionMessage.Started(id, id + 20 * 60_000L + WATCH_GRACE_MS, 20))
     }

@@ -12,14 +12,21 @@ umask 027
 # Uploads are only ever added, so their number says whether anything is new. Counting before
 # the dump means an upload that finishes during it still counts as new next time.
 uploads=$(psql -d focusorb -Atc "SELECT count(*) FROM upload_batch")
-if [ ! -f "$recipients" ] && [ -n "$(find "$dir" -name 'focusorb-*.dump.age' -print -quit)" ]; then
-    echo "Backups here are encrypted, but $recipients is missing. Not writing a readable one." >&2
-    exit 1
+find "$dir" -maxdepth 1 -type f -name '*.part' -mmin +1440 -delete
+read -r saved newest saved_hash 2> /dev/null < "$dir/.last-backup" || true
+recipient_hash=
+if [ -f "$recipients" ]; then
+    recipient_hash=$(sha256sum < "$recipients" | cut -d' ' -f1)
+else
+    encrypted=$(find "$dir" -name 'focusorb-*.dump.age' -print -quit)
+    if [[ "${newest:-}" == *.age || -n "$encrypted" ]]; then
+        echo "Backups here are encrypted, but $recipients is missing. Not writing a readable one." >&2
+        exit 1
+    fi
 fi
-read -r saved newest 2> /dev/null < "$dir/.last-backup" || true
-# After encryption is switched on, make an encrypted copy right away.
-[ ! -f "$recipients" ] || [[ "${newest:-}" == *.age ]] || saved=
-if [ "${saved:-}" = "$uploads" ] && [ -n "${newest:-}" ] && [ -f "$dir/$newest" ]; then
+# Old two-field receipts have no hash, so refresh encrypted backups once.
+if [ "${saved:-}" = "$uploads" ] && [ "${saved_hash:-}" = "$recipient_hash" ] &&
+        [ -n "${newest:-}" ] && [ -f "$dir/$newest" ]; then
     echo "Nothing new since the last backup."
     exit 0
 fi
@@ -28,16 +35,16 @@ file="$dir/focusorb-$(date +%F).dump"
 work=$(mktemp -d)
 trap 'rm -rf "$work"; rm -f "$file.part" "$file.age.part"' EXIT
 # When encrypting, the readable copy stays in a private folder, never in the shared one.
-if [ -f "$recipients" ]; then plain="$work/plain.dump"; else plain="$file.part"; fi
+if [ -n "$recipient_hash" ]; then plain="$work/plain.dump"; else plain="$file.part"; fi
 pg_dump -Fc -d focusorb -f "$plain"
 # A backup that cannot be read is worse than none, so check before replacing a good one.
-pg_restore --list "$plain" > /dev/null
-if [ -f "$recipients" ]; then
+pg_restore -f /dev/null "$plain"
+if [ -n "$recipient_hash" ]; then
     age --encrypt --recipients-file "$recipients" --output "$file.age.part" "$plain"
     file="$file.age"
 fi
 mv "$file.part" "$file"
-echo "$uploads $(basename "$file")" > "$dir/.last-backup"
+echo "$uploads $(basename "$file") $recipient_hash" > "$dir/.last-backup"
 echo "Saved $file ($(du -h "$file" | cut -f1))."
 
 find "$dir" -name 'focusorb-*.dump*' ! -name '*.part' | sort -r | tail -n +15 | xargs -r rm --

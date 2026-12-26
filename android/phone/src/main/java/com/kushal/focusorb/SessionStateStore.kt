@@ -2,8 +2,8 @@ package com.kushal.focusorb
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Log
 import androidx.core.content.edit
+import com.kushal.focusorb.ui.WATCH_GRACE_MS
 
 /**
  * SessionStateStore — Globally accessible session state for the phone module.
@@ -19,18 +19,18 @@ import androidx.core.content.edit
  */
 object SessionStateStore {
 
-    private const val TAG = "SessionState"
     private const val PREFS_NAME = "focusorb_session"
     private const val KEY_SESSION_ACTIVE = "is_session_active"
     private const val KEY_SESSION_ID = "session_id"
     private const val KEY_EXPIRES_AT = "expires_at"
+    private const val KEY_REVISION = "revision"
     private const val KEY_PLANNED_MINUTES = "planned_minutes"
 
     /**
      * Expiry used when a start message carries no payload (a watch build from
      * before payloads existed): comfortably longer than the longest session.
      */
-    private const val FALLBACK_LIFETIME_MS = 2 * 60 * 60 * 1000L
+    internal const val FALLBACK_LIFETIME_MS = 2 * 60 * 60 * 1000L
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -60,20 +60,29 @@ object SessionStateStore {
 
     fun plannedMinutes(context: Context): Int = prefs(context).getInt(KEY_PLANNED_MINUTES, 0)
 
-    /** Records a session start; [started] is null for a legacy empty payload. */
-    fun startSession(context: Context, started: SessionMessage.Started?) {
-        val now = System.currentTimeMillis()
-        prefs(context).edit {
-            putBoolean(KEY_SESSION_ACTIVE, true)
-            putLong(KEY_SESSION_ID, started?.sessionId ?: now)
-            putLong(KEY_EXPIRES_AT, started?.let { SessionMessage.safeExpiry(it, now) } ?: (now + FALLBACK_LIFETIME_MS))
-            putInt(KEY_PLANNED_MINUTES, started?.plannedMinutes ?: 0)
+    fun revision(context: Context): Int? = prefs(context).getInt(KEY_REVISION, 0).takeIf { it > 0 }
+
+    fun monitoring(context: Context, id: Long): Boolean =
+        currentSessionId(context) == id && isSessionActive(context) &&
+            beforeDeadline(expiry(context), plannedMinutes(context), System.currentTimeMillis())
+
+    internal fun beforeDeadline(expiry: Long, minutes: Int, now: Long): Boolean =
+        now < expiry - (if (minutes > 0) WATCH_GRACE_MS else 0L)
+
+    fun record(context: Context, id: Long, expiry: Long, minutes: Int, revision: Int?, active: Boolean) {
+        prefs(context).edit(commit = true) {
+            putBoolean(KEY_SESSION_ACTIVE, active)
+            putLong(KEY_SESSION_ID, id)
+            putLong(KEY_EXPIRES_AT, expiry)
+            putInt(KEY_PLANNED_MINUTES, minutes)
+            putInt(KEY_REVISION, revision ?: 0)
         }
-        Log.d(TAG, "Session started: $started")
     }
 
-    fun endSession(context: Context) {
-        prefs(context).edit { putBoolean(KEY_SESSION_ACTIVE, false) }
-        Log.d(TAG, "Session ended")
+    fun endSession(context: Context, revision: Int? = null) {
+        prefs(context).edit(commit = true) {
+            putBoolean(KEY_SESSION_ACTIVE, false)
+            if (revision != null) putInt(KEY_REVISION, revision)
+        }
     }
 }

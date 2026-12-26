@@ -14,6 +14,26 @@ dump=${1:-}
 cd /
 step() { echo; echo "==> $*"; }
 
+as_postgres() { runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAt "$@"; }
+as_focusorb() { runuser -u focusorb -- "$@"; }
+query() { as_focusorb psql -X -v ON_ERROR_STOP=1 -qAt -d focusorb "$@"; }
+database_exists() {
+    database=$(as_postgres -c "SELECT 1 FROM pg_database WHERE datname = 'focusorb'")
+}
+require_empty() {
+    tables=$(as_postgres -d focusorb -c "SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname = 'public' LIMIT 1")
+    if [ -n "$tables" ]; then
+        echo "The database already has data. Cannot load $dump." >&2
+        exit 1
+    fi
+}
+
+# Check an existing installation before changing packages, files or credentials.
+if [ -n "$dump" ] && [ -e /usr/lib/postgresql/17/bin/postgres ]; then
+    database_exists
+    if [ -n "$database" ]; then require_empty; fi
+fi
+
 step "1/6 Installing Postgres 17 and Java 25"
 export DEBIAN_FRONTEND=noninteractive
 if [ ! -e /usr/lib/postgresql/17/bin/postgres ]; then
@@ -40,15 +60,20 @@ install -d -m 2750 -o focusorb -g "$(id -gn "${SUDO_USER:-root}")" /var/backups/
 step "3/6 Creating the database"
 # Only for creating the user and the database. Everything that touches FocusOrb's own tables runs
 # as focusorb, so nothing hidden in those tables could ever run with the administrator's rights.
-as_postgres() { runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAt "$@"; }
-as_focusorb() { runuser -u focusorb -- "$@"; }
-query() { as_focusorb psql -X -v ON_ERROR_STOP=1 -qAt -d focusorb "$@"; }
 work=$(mktemp -d)
 chmod 711 "$work"
-trap 'rm -rf "$work"' EXIT
+restart_old=false
+part=
+cleanup() {
+    if $restart_old; then systemctl start focusorb || echo "Could not restart focusorb." >&2; fi
+    rm -rf "$work"
+    if [ -n "$part" ]; then rm -f "$part"; fi
+}
+trap cleanup EXIT
 if [ ! -f /etc/focusorb/focusorb.env ]; then
     password=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
-    [ -n "$(as_postgres -c "SELECT 1 FROM pg_roles WHERE rolname = 'focusorb'")" ] || as_postgres -c "CREATE ROLE focusorb LOGIN"
+    role=$(as_postgres -c "SELECT 1 FROM pg_roles WHERE rolname = 'focusorb'")
+    [ -n "$role" ] || as_postgres -c "CREATE ROLE focusorb LOGIN"
     # Passed through stdin, because other users can see a program's arguments.
     echo "ALTER ROLE focusorb PASSWORD '$password';" | as_postgres
     (umask 077; cat > /etc/focusorb/focusorb.env << ENV
@@ -61,50 +86,62 @@ SERVER_PORT=8090
 ENV
     )
 fi
-[ -n "$(as_postgres -c "SELECT 1 FROM pg_database WHERE datname = 'focusorb'")" ] || as_postgres -c "CREATE DATABASE focusorb OWNER focusorb"
+database_exists
+[ -n "$database" ] || as_postgres -c "CREATE DATABASE focusorb OWNER focusorb"
 
 if [ -n "$dump" ]; then
-    if [ -n "$(query -c "SELECT 1 FROM pg_tables WHERE schemaname = 'public' LIMIT 1")" ]; then
-        echo "The database already has data, so $dump was NOT loaded."
-    else
-        echo "Loading your history. On a hard drive this can take a few minutes."
-        # All or nothing: a failed load leaves the database empty, ready for another try.
-        # The copied tokens belonged to the other server, so the same transaction revokes them.
-        # An interruption can then never leave them working here.
-        # The whole file is unpacked first: piped straight in, half of a damaged dump would be saved.
-        (umask 077; pg_restore --no-owner --no-privileges -f "$work/history.sql" "$dump")
-        chown focusorb "$work/history.sql"
-        as_focusorb psql -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -d focusorb \
-            -f "$work/history.sql" -c "UPDATE public.device SET revoked_at = now() WHERE revoked_at IS NULL"
-        query -c "ANALYZE" 2> /dev/null
-    fi
+    require_empty
+    echo "Loading your history. On a hard drive this can take a few minutes."
+    # All or nothing: a failed load leaves the database empty, ready for another try.
+    # The copied tokens belonged to the other server, so the same transaction revokes them.
+    # An interruption can then never leave them working here.
+    # The whole file is unpacked first: piped straight in, half of a damaged dump would be saved.
+    (umask 077; pg_restore --no-owner --no-privileges -f "$work/history.sql" "$dump")
+    chown focusorb "$work/history.sql"
+    as_focusorb psql -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -d focusorb \
+        -f "$work/history.sql" -c "UPDATE public.device SET revoked_at = now() WHERE revoked_at IS NULL"
+    query -c "ANALYZE" 2> /dev/null
 fi
 
 step "4/6 Installing the server"
 # A new version may change the database when it starts, so keep a copy from just before.
-# Each step must succeed before the previous copy is replaced.
-# Running the same version again keeps that copy: after a failed update it is the one you need.
-if ! cmp -s "$here/focusorb.jar" /opt/focusorb/focusorb.jar &&
-        [ -n "$(query -c "SELECT 1 FROM pg_tables WHERE tablename = 'upload_batch'")" ]; then
+archive=$(query -c "SELECT 1 FROM pg_tables WHERE tablename = 'upload_batch'")
+if [ -n "$archive" ] && ! cmp -s "$here/focusorb.jar" /opt/focusorb/focusorb.jar; then
     if [ ! -f /etc/focusorb-backup-recipients ] && ls /var/backups/focusorb/*.age > /dev/null 2>&1; then
         echo "Backups here are encrypted, but /etc/focusorb-backup-recipients is missing. Put it back first." >&2
         exit 1
     fi
-    before=/var/backups/focusorb/before-update.dump
-    (umask 077; as_focusorb pg_dump -Fc -d focusorb > "$work/before.dump")
-    pg_restore --list "$work/before.dump" > /dev/null
+    # A fresh restore has no service yet. Stop accepting uploads before an update snapshot.
+    if [ -f /opt/focusorb/focusorb.jar ]; then
+        systemctl stop focusorb
+        restart_old=true
+    fi
+    dir=/var/backups/focusorb
+    before="$dir/before-update-$(date -u +%F-%H%M%S-%N).dump"
+    source="$work/before.dump"
+    (umask 077; as_focusorb pg_dump -Fc -d focusorb > "$source")
+    pg_restore -f /dev/null "$source"
     if [ -f /etc/focusorb-backup-recipients ]; then
-        age -e -R /etc/focusorb-backup-recipients -o "$work/before.dump.age" "$work/before.dump"
+        age -e -R /etc/focusorb-backup-recipients -o "$source.age" "$source"
+        source=$source.age
         before=$before.age
     fi
-    install -m 640 -o focusorb "$work/$(basename "$before" | sed s/-update//)" "$before.part"
-    mv "$before.part" "$before"
+    # Link a complete file into place without replacing even a coincident name.
+    part=$(mktemp "$dir/before-update-XXXXXXXX.part")
+    install -m 640 -o focusorb "$source" "$part"
+    ln "$part" "$before"
+    rm "$part"
+    part=
+    find "$dir" -maxdepth 1 -type f \( -name 'before-update*.dump' -o -name 'before-update*.dump.age' \) \
+        -printf '%T@ %p\n' | sort -nr | tail -n +6 | cut -d' ' -f2- | xargs -r rm --
 fi
-install -m 644 "$here/focusorb.jar" /opt/focusorb/focusorb.jar.new
-mv /opt/focusorb/focusorb.jar.new /opt/focusorb/focusorb.jar
 install -m 755 "$here/focusorb-backup" "$here/focusorb-register-device" "$here/focusorb-devices" "$here/focusorb-revoke-device" /usr/local/bin/
 install -m 644 "$here/focusorb.service" "$here/focusorb-backup.service" "$here/focusorb-backup.timer" /etc/systemd/system/
 systemctl daemon-reload
+# The server itself comes last: if anything above fails, the old one is still in place and starts again.
+install -m 644 "$here/focusorb.jar" /opt/focusorb/focusorb.jar.new
+mv /opt/focusorb/focusorb.jar.new /opt/focusorb/focusorb.jar
+restart_old=false
 systemctl enable -q focusorb focusorb-backup.timer
 systemctl restart focusorb focusorb-backup.timer
 

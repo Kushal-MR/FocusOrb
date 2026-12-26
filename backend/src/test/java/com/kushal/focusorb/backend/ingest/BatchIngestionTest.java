@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "focusorb.ingest.lock-timeout-ms=1500")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class BatchIngestionTest {
@@ -158,17 +158,21 @@ class BatchIngestionTest {
     }
 
     @Test
-    void reusedReceiptRequiresSameBytesAndSender() throws Exception {
+    void reusedReceiptRequiresSameBytesAndSenderUnlessOriginalDeviceWasRevoked() throws Exception {
         UUID id = UUID.randomUUID();
         String body = batch(id, GAP);
         response(body, token, 200);
         response(body + " ", token, 409);
         response(batch(id, TAP), token, 409);
-        response(body, devices.register("replacement", DeviceCredentials.Scope.UPLOAD), 409);
+        String replacement = devices.register("replacement", DeviceCredentials.Scope.UPLOAD);
+        response(body, replacement, 409);
+        response(body, token, 200);
+        jdbc.sql("UPDATE device SET revoked_at = now() WHERE name = 'test phone'").update();
+        response(body + " ", replacement, 409);
+        assertThat(response(body, replacement, 200).get("status").asString()).isEqualTo("duplicate");
         assertThat(count("upload_batch")).isOne();
         assertThat(count("sync_gap")).isOne();
         assertThat(count("tap_event")).isZero();
-        response(body, token, 200);
     }
 
     @Test
@@ -485,6 +489,22 @@ class BatchIngestionTest {
     }
 
     @Test
+    void lockTimeoutLeavesNoReceiptAndThePhoneCanRetry() throws Exception {
+        String body = batch(UUID.randomUUID(), GAP);
+        try (var connection = dataSource.getConnection();
+             var statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.execute("SELECT pg_advisory_xact_lock(1)");
+            var problem = org.junit.jupiter.api.Assertions.assertTimeout(Duration.ofSeconds(5),
+                    () -> response(body, token, 503));
+            assertThat(problem.get("detail").asString()).isEqualTo("Database is busy");
+            assertThat(count("upload_batch")).isZero();
+            connection.rollback();
+        }
+        assertThat(response(body, token, 200).get("status").asString()).isEqualTo("applied");
+    }
+
+    @Test
     void ingestionWaitsForAdvisoryLockBeforeClaimingReceipt() throws Exception {
         UUID id = UUID.randomUUID();
         try (var worker = Executors.newSingleThreadExecutor();
@@ -510,7 +530,6 @@ class BatchIngestionTest {
                     waitingPid = waiter.query(Integer.class).optional();
                 }
                 assertThat(waitingPid).isPresent();
-                Thread.sleep(1000);
                 assertThat(upload.isDone()).isFalse();
                 assertThat(count("upload_batch")).isZero();
                 // An uncommitted claim would also be invisible, but its table lock would be visible.

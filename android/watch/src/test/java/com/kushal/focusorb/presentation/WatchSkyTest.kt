@@ -5,10 +5,19 @@ import com.kushal.focusorb.ui.orb.placeStars
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.hypot
 import kotlin.random.Random
 
 class WatchSkyTest {
+    @Test fun theStarUsesTheWatchZoneAndClockPreference() {
+        val start = Instant.parse("2026-12-25T13:00:00Z").toEpochMilli()
+        val zone = ZoneId.of("Asia/Kolkata")
+        assertEquals("25 Dec, 18:30", earnedTime(start, zone, is24Hour = true))
+        assertEquals("25 Dec, 6:30 PM", earnedTime(start, zone, is24Hour = false))
+    }
+
     @Test fun onlyStraightQuickFlicksChangeTheMonth() {
         fun move(x: Float, y: Float, time: Long, from: Float = 0.5f) = skyMove(from, x, y, time, dragged = true)
         assertEquals(SkyMove.OLDER, move(0.02f, 0.35f, 150))

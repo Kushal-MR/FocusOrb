@@ -5,7 +5,7 @@ import shutil
 import glob
 from PIL import Image
 
-def generate_icons(source_image, res_dir):
+def generate_icons(img, res_dir):
     # Sizes for standard Android icons
     sizes = {
         'mdpi': 48,
@@ -30,13 +30,6 @@ def generate_icons(source_image, res_dir):
     if os.path.exists(anydpi_v26_dir):
         shutil.rmtree(anydpi_v26_dir)
         
-    # 2. Open image and resize for each bucket
-    img = Image.open(source_image)
-    
-    # Make sure we're in RGBA mode
-    if img.mode != 'RGBA':
-        img = img.convert('RGBA')
-        
     for density, size in sizes.items():
         mipmap_dir = os.path.join(res_dir, f'mipmap-{density}')
         os.makedirs(mipmap_dir, exist_ok=True)
@@ -60,10 +53,14 @@ phone_res = ROOT / "android" / "phone" / "src" / "main" / "res"
 if not source_img.is_file():
     sys.exit(f"Source image not found: {source_img}")
 
+# Pillow opens lazily. Decode the shared source before removing any icons.
+with Image.open(source_img) as source:
+    image = source.convert("RGBA")
+
 print("Generating for watch app...")
-generate_icons(source_img, watch_res)
+generate_icons(image, watch_res)
 
 print("Generating for phone app...")
-generate_icons(source_img, phone_res)
+generate_icons(image, phone_res)
 
 print("Done!")

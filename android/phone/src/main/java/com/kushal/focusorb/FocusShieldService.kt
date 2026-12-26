@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -21,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * FocusShieldService — the phone's referee for the length of a focus session.
@@ -34,7 +36,7 @@ import kotlinx.coroutines.launch
  *
  * Penalty rules, carried over unchanged from the accessibility version:
  *  - Opening a blocked app costs a hit immediately.
- *  - Staying in it costs another hit every [POISON_TICK_MS] (the "poison tick").
+ *  - Staying in it costs another hit every five seconds (the "poison tick").
  *  - Leaving resets the clock, so coming back costs an immediate hit again.
  */
 class FocusShieldService : Service() {
@@ -45,7 +47,6 @@ class FocusShieldService : Service() {
         private const val NOTIFICATION_ID = 2001
 
         private const val POLL_INTERVAL_MS = 1_000L
-        private const val POISON_TICK_MS = 5_000L
 
         /** Starts the shield. Safe to call when it is already running. */
         fun start(context: Context) {
@@ -57,34 +58,24 @@ class FocusShieldService : Service() {
     private var pollJob: Job? = null
     @Volatile private var latestStartId = 0
 
-    /** When the last hit was sent, or null while no blocked app is in front. */
-    private var lastHitAt: Long? = null
-
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // startForeground must run on every start, before any early return:
         // a service launched with startForegroundService that fails to call it
         // within a few seconds crashes the app.
-        enterForeground()
-        latestStartId = startId
-
-        if (!SessionStateStore.isSessionActive(this)) {
-            Log.d(TAG, "No active session — shield standing down.")
-            scope.launch {
-                SessionSignalHandler.expireIfNeeded(this@FocusShieldService)
-                stopSelf(startId)
-            }
+        try {
+            enterForeground()
+        } catch (e: RuntimeException) {
+            // Android can also refuse promotion after accepting the start request.
+            Log.e(TAG, "Could not promote the shield", e)
+            stopSelfResult(startId)
             return START_NOT_STICKY
         }
+        latestStartId = startId
 
-        if (pollJob?.isActive != true) {
-            pollJob = scope.launch { pollLoop() }
-            Log.d(TAG, "Shield up — polling the foreground app.")
-        }
-        // If the system kills us mid-session, come back; the session check
-        // above stands the restarted service down if the session has ended.
-        return START_STICKY
+        if (pollJob?.isActive != true) pollJob = scope.launch { pollLoop() }
+        return if (SessionStateStore.isSessionActive(this)) START_STICKY else START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -97,46 +88,39 @@ class FocusShieldService : Service() {
 
     private suspend fun kotlinx.coroutines.CoroutineScope.pollLoop() {
         val tracker = ForegroundAppTracker(this@FocusShieldService)
+        val visits = ShieldVisits()
+        val service = this@FocusShieldService
         while (isActive) {
-            if (!SessionStateStore.isSessionActive(this@FocusShieldService)) {
-                // Past its expiry with no "ended" from the watch: the watch app
-                // most likely died mid-session. Close the session out ourselves.
-                SessionSignalHandler.expireIfNeeded(this@FocusShieldService)
-                if (SessionStateStore.isSessionActive(this@FocusShieldService)) continue
-                // False means a new start arrived meanwhile, so keep going for that session.
-                if (stopSelfResult(latestStartId)) return
+            val startId = latestStartId
+            if (!SessionStateStore.isSessionActive(service)) {
+                SessionSignalHandler.expireIfNeeded(service)
+                // Serialize exit with onStartCommand. A restart must never inherit a dying job.
+                val stopped = withContext(Dispatchers.Main.immediate) {
+                    if (startId == latestStartId && !SessionStateStore.isSessionActive(service) && stopSelfResult(startId)) {
+                        pollJob = null
+                        true
+                    } else false
+                }
+                if (stopped) return
                 delay(POLL_INTERVAL_MS)
                 continue
             }
 
-            val sessionId = SessionStateStore.currentSessionId(this@FocusShieldService)
-            val foreground = tracker.currentForegroundPackage()
-            // Re-read every poll so dashboard toggles apply mid-session.
-            val blocked = BlocklistStore.getBlockedPackages(this@FocusShieldService)
-
-            if (foreground != null && foreground in blocked) {
-                val now = System.currentTimeMillis()
-                val last = lastHitAt
-                if (last == null || now - last >= POISON_TICK_MS) {
-                    lastHitAt = now
-                    if (last == null) {
-                        Log.d(TAG, "DISTRACTION: $foreground")
-                        // Count the visit, not the ticks: three poison ticks in
-                        // one app are still one distraction.
-                        SessionSignalHandler.onDistraction(
-                            this@FocusShieldService,
-                            sessionId,
-                            foreground
-                        )
-                    } else {
-                        Log.d(TAG, "POISON TICK: still in $foreground")
-                    }
-                    launch { WatchBridgeManager.sendDistractionSignal(this@FocusShieldService, sessionId) }
+            val id = SessionStateStore.currentSessionId(service)
+            // During grace only wait for the outcome. No usage queries or penalties.
+            val app = if (SessionStateStore.monitoring(service, id)) {
+                tracker.currentForegroundPackage()?.takeIf { it in BlocklistStore.getBlockedPackages(service) }
+            } else null
+            val hit = visits.poll(id, app, SystemClock.elapsedRealtime())
+            if (app != null && hit != null) {
+                val allowed = when (hit) {
+                    ShieldVisits.Hit.VISIT -> SessionSignalHandler.onDistraction(service, id, app)
+                    ShieldVisits.Hit.TICK -> SessionStateStore.monitoring(service, id)
                 }
-            } else {
-                lastHitAt = null
+                if (allowed) launch {
+                    if (SessionStateStore.monitoring(service, id)) WatchBridgeManager.sendDistractionSignal(service, id)
+                }
             }
-
             delay(POLL_INTERVAL_MS)
         }
     }

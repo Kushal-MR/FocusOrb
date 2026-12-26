@@ -7,11 +7,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kushal.focusorb.insights.starTier
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +22,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Instant
+import java.time.ZoneId
 
 private const val PULSE_INTERVAL_MS = 10 * 60 * 1000L
 
@@ -60,6 +64,7 @@ data class FocusUiState(
 class FocusViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val TAG = "FocusSession"
+        const val SAVED = "saved_session"
     }
 
     private val prefs = application.getSharedPreferences("galaxy_prefs", Context.MODE_PRIVATE)
@@ -68,7 +73,7 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     internal val state = MutableStateFlow(FocusUiState())
     val uiState: StateFlow<FocusUiState> = state.asStateFlow()
 
-    private val _timerEvent = Channel<TimerEvent>()
+    private val _timerEvent = Channel<TimerEvent>(capacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val timerEvent = _timerEvent.receiveAsFlow()
 
     private var timerJob: Job? = null
@@ -90,32 +95,26 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     private fun wakeAt(elapsedRealtime: Long) =
         alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedRealtime, "FocusOrb timer", alarm, Handler(Looper.getMainLooper()))
 
-    /** When the running session ends, in time since boot. */
-    private var endTime = 0L
-
-    /**
-     * Identifies the current session to the phone: its original start time.
-     * Kept across pause/resume so the phone can treat the pieces as one
-     * session; cleared once the session reaches an outcome.
-     */
-    private var sessionId: Long? = null
-
-    /** Grace period the phone allows past the planned end before giving up. */
-    private val expiryGraceMs = 60_000L
+    private val boot = runCatching {
+        Settings.Global.getInt(application.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    }.getOrDefault(-1)
+    private fun clock() = SessionClock(SystemClock.elapsedRealtime(), System.currentTimeMillis(), boot)
+    private var session: SavedSession? = null
 
     init {
-        loadStars()
-        chooseMinutes(prefs.getInt("chosen_minutes", FIRST_CHOICE))
-    }
-
-    private fun loadStars() {
         val stars = StarStorage.read(prefs.getString("earned_stars_v3", null), prefs.getString("star_sessions_v1", null))
         state.update { it.copy(earnedStars = stars) }
-    }
-
-    private fun saveStars(stars: List<EarnedStar>) {
-        prefs.edit().putString("earned_stars_v3", StarStorage.sizes(stars))
-            .putString("star_sessions_v1", StarStorage.sessions(stars)).apply()
+        chooseMinutes(prefs.getInt("chosen_minutes", FIRST_CHOICE))
+        val saved = SavedSession.decode(prefs.all[SAVED] as? String)
+        PhoneBridgeManager.flush(application, prefs, idle = saved == null)
+        if (saved == null) {
+            OngoingActivityManager.stopOngoingActivity(application)
+        } else {
+            val now = clock()
+            val restored = saved.restored(now)
+            session = restored
+            if (!settleIfDue(now)) activate(restored.republished(), now, restored = true)
+        }
     }
 
     /** Also remembered for the next time. */
@@ -135,74 +134,64 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startSession() {
-        if (state.value.sessionState == SessionState.RUNNING || 
-            state.value.sessionState == SessionState.COMPLETED ||
-            state.value.sessionState == SessionState.SHATTERED) return
-        
-        state.update { it.copy(sessionState = SessionState.RUNNING) }
-
-        // Signal the phone to start monitoring. The expiry lets the phone stand
-        // down on its own if this app dies mid-session and never says "ended".
-        val now = System.currentTimeMillis()
-        val id = sessionId ?: now.also { sessionId = it }
-        val payload = SessionMessage.started(
-            sessionId = id,
-            expiresAt = now + state.value.timeRemainingMs + expiryGraceMs,
-            plannedMinutes = state.value.currentDuration.minutes
-        )
-        Log.d(TAG, "Session $id started (${state.value.timeRemainingMs / 1000}s remaining)")
-        PhoneBridgeManager.launch { sendSessionStarted(getApplication(), payload) }
-        
-        timerJob = viewModelScope.launch {
-            val startState = state.value
-            // Time since boot, not the clock on the wall: that one jumps when the watch syncs
-            // its time or changes time zone, and the session would grow or shrink with it.
-            endTime = SystemClock.elapsedRealtime() + startState.timeRemainingMs
-            var nextPulseThreshold = firstPulseThresholdMs(startState.currentDuration.ms - startState.timeRemainingMs)
-            
-            // For the end or the next ten minutes, whichever comes first.
-            fun setAlarm() = wakeAt(minOf(endTime, endTime - startState.currentDuration.ms + nextPulseThreshold))
-            setAlarm()
-
-            while (state.value.timeRemainingMs > 0) {
-                withTimeoutOrNull(1000) { alarmRang.receive() }
-                val remaining = kotlin.math.max(0L, endTime - SystemClock.elapsedRealtime())
-                state.update { 
-                    it.copy(timeRemainingMs = remaining)
-                }
-                
-                val elapsed = state.value.currentDuration.ms - remaining
-                if (elapsed >= nextPulseThreshold && remaining > 0) {
-                    _timerEvent.send(TimerEvent.PULSE)
-                    nextPulseThreshold += PULSE_INTERVAL_MS
-                    setAlarm()
-                }
+        val ui = state.value
+        val now = clock()
+        val next = when (ui.sessionState) {
+            SessionState.IDLE -> {
+                val offset = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(now.wall))
+                SavedSession.start(now, ui.currentDuration.minutes, ui.timeRemainingMs, offset.totalSeconds)
             }
-            if (state.value.timeRemainingMs <= 0) {
-                val done = state.value.currentDuration
-                val newStars = state.value.earnedStars + EarnedStar(done.starSize, sessionId, 3 - state.value.orbHealth, done.minutes)
-                saveStars(newStars)
-                
-                state.update { it.copy(sessionState = SessionState.COMPLETED, timeRemainingMs = 0, earnedStars = newStars, lastFinished = sessionId ?: 0) }
+            SessionState.PAUSED -> session?.resume(now) ?: return
+            else -> return
+        }
+        activate(next, now)
+    }
 
-                // Before the celebration, which waits until the screen is there to show it.
-                // A sleeping watch can notice the end late, so report when it was really due.
-                val late = SystemClock.elapsedRealtime() - endTime
-                Log.d(TAG, "Noticed the end $late ms late")
-                endPhoneSession(SessionMessage.Outcome.COMPLETED, System.currentTimeMillis() - late)
-                _timerEvent.send(TimerEvent.COMPLETED)
+    private fun save(next: SavedSession) {
+        session = next
+        if (!prefs.edit().putString(SAVED, next.encode()).commit()) Log.e(TAG, "Could not save timer")
+    }
+
+    private fun activate(next: SavedSession, now: SessionClock, restored: Boolean = false) {
+        save(next)
+        val left = next.remaining(now.elapsed)
+        state.update {
+            it.copy(currentDuration = SessionDuration(next.minutes), timeRemainingMs = left,
+                sessionState = if (next.paused) SessionState.PAUSED else SessionState.RUNNING,
+                orbHealth = next.health)
+        }
+        if (restored || next.revision == 1) FocusTimerService.start(getApplication())
+        PhoneBridgeManager.publish(getApplication(), next, now.wall, restored)
+        if (!next.paused) countdown(next, left)
+    }
+
+    private fun countdown(running: SavedSession, left: Long) {
+        timerJob = viewModelScope.launch {
+            var threshold = firstPulseThresholdMs(running.plannedMs - left)
+            fun setAlarm() = wakeAt(minOf(running.deadline, running.deadline - running.plannedMs + threshold))
+            setAlarm()
+            while (true) {
+                withTimeoutOrNull(1000) { alarmRang.receive() }
+                val now = clock()
+                if (settleIfDue(now)) break
+                val remaining = running.remaining(now.elapsed)
+                state.update { it.copy(timeRemainingMs = remaining) }
+                val elapsed = running.plannedMs - remaining
+                if (elapsed >= threshold) {
+                    threshold = firstPulseThresholdMs(elapsed)
+                    setAlarm()
+                    _timerEvent.trySend(TimerEvent.PULSE)
+                }
             }
         }
     }
 
-    /**
-     * The countdown sleeps with the watch. In ambient mode the system wakes the app about once a
-     * minute to redraw, and without this it would redraw the time from before it fell asleep.
-     */
+    /** Refresh the ambient face when the watch wakes between countdown ticks. */
     fun refresh() {
-        if (state.value.sessionState != SessionState.RUNNING) return
-        // Never 0 here: only the countdown itself may finish the session.
-        state.update { it.copy(timeRemainingMs = (endTime - SystemClock.elapsedRealtime()).coerceAtLeast(1)) }
+        val now = clock()
+        if (settleIfDue(now)) return
+        val running = session?.takeUnless { it.paused } ?: return
+        state.update { it.copy(timeRemainingMs = running.remaining(now.elapsed)) }
     }
 
     private fun stopTimer() {
@@ -211,82 +200,76 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun pauseSession() {
+        val now = clock()
+        if (settleIfDue(now)) return
+        val running = session?.takeUnless { it.paused } ?: return
         stopTimer()
-        state.update { it.copy(sessionState = SessionState.PAUSED) }
-
-        // Stand the phone down too. Previously a paused orb kept taking hits,
-        // because the phone was never told the clock had stopped.
-        endPhoneSession(SessionMessage.Outcome.PAUSED)
+        activate(running.pause(now.elapsed), now)
     }
 
-    /**
-     * Applies one hit. Returns false, and changes nothing, unless a session is
-     * running: a distraction message still in flight after a pause or cancel
-     * must not cost the orb anything. Nor may one from the session before.
-     */
     fun takeDamage(signal: ByteArray): Boolean {
-        if (state.value.sessionState != SessionState.RUNNING) return false
-        if (!SessionMessage.isForSession(signal, sessionId)) return false
-        
-        val newHealth = state.value.orbHealth - 1
-        if (newHealth <= 0) {
-            stopTimer()
+        val now = clock()
+        if (settleIfDue(now)) return false
+        val running = session?.takeUnless { it.paused } ?: return false
+        if (!SessionMessage.isForSession(signal, running.id)) return false
+
+        val health = running.health - 1
+        if (health == 0) {
+            finish(running, SessionMessage.Outcome.SHATTERED, now.wall)
             state.update { it.copy(orbHealth = 0, sessionState = SessionState.SHATTERED) }
-            // Signal the phone to stop monitoring — session shattered
-            endPhoneSession(SessionMessage.Outcome.SHATTERED)
-            viewModelScope.launch {
-                _timerEvent.send(TimerEvent.SHATTER)
-            }
+            _timerEvent.trySend(TimerEvent.SHATTER)
         } else {
-            state.update { it.copy(orbHealth = newHealth) }
-            viewModelScope.launch { _timerEvent.send(if (newHealth == 2) TimerEvent.CRACK else TimerEvent.DEEP_CRACK) }
+            save(running.copy(health = health, wallDeadline = now.wall + running.remaining(now.elapsed)))
+            state.update { it.copy(orbHealth = health) }
+            _timerEvent.trySend(if (health == 2) TimerEvent.CRACK else TimerEvent.DEEP_CRACK)
         }
         return true
     }
 
     fun resetSession() {
-        val wasActive = state.value.sessionState == SessionState.RUNNING ||
-                        state.value.sessionState == SessionState.PAUSED
+        val now = clock()
+        if (settleIfDue(now)) return
+        session?.let { finish(it, SessionMessage.Outcome.CANCELLED, now.wall) }
+        state.update { it.copy(sessionState = SessionState.IDLE, timeRemainingMs = it.currentDuration.ms, orbHealth = 3) }
+    }
+
+    /** All timer callbacks and gestures run on main. Clearing session makes a second call harmless. */
+    private fun settleIfDue(now: SessionClock): Boolean {
+        val running = session ?: return false
+        val endedAt = running.completedAt(now) ?: return false
+        val done = SessionDuration(running.minutes)
+        val stars = state.value.earnedStars + EarnedStar(done.starSize, running.id, 3 - running.health, done.minutes)
+        finish(running, SessionMessage.Outcome.COMPLETED, endedAt, stars)
+        state.update {
+            it.copy(currentDuration = done, sessionState = SessionState.COMPLETED, timeRemainingMs = 0,
+                orbHealth = running.health, earnedStars = stars, lastFinished = running.id)
+        }
+        _timerEvent.trySend(TimerEvent.COMPLETED)
+        return true
+    }
+
+    private fun finish(open: SavedSession, outcome: SessionMessage.Outcome, end: Long, stars: List<EarnedStar>? = null) {
         stopTimer()
-        state.update { 
-            it.copy(
-                sessionState = SessionState.IDLE, 
-                timeRemainingMs = it.currentDuration.ms,
-                orbHealth = 3
-            )
+        val endedAt = maxOf(open.id, end)
+        val result = SessionMessage.result(open.id, outcome, open.minutes, endedAt, open.offsetSeconds)
+        val edit = prefs.edit().remove(SAVED)
+        if (stars != null) {
+            edit.putString("earned_stars_v3", StarStorage.sizes(stars))
+                .putString("star_sessions_v1", StarStorage.sessions(stars))
         }
-
-        // Signal the phone to stop monitoring if session was active
-        if (wasActive) {
-            endPhoneSession(SessionMessage.Outcome.CANCELLED)
-        }
-    }
-
-    /**
-     * Tells the phone the session has stopped, and why. Every outcome except
-     * a pause closes the session out, so the next start gets a fresh ID.
-     */
-    private fun endPhoneSession(outcome: SessionMessage.Outcome, endedAt: Long = System.currentTimeMillis()) {
-        val id = sessionId ?: return
-        if (outcome != SessionMessage.Outcome.PAUSED) sessionId = null
-        val payload = SessionMessage.ended(id, outcome)
-        Log.d(TAG, "Session $id ended: $outcome")
-        val minutes = state.value.currentDuration.minutes
-        PhoneBridgeManager.launch {
-            // The message is quick but gets lost when the phone is out of reach. The result is kept.
-            if (outcome != SessionMessage.Outcome.PAUSED) {
-                saveResult(getApplication(), id, SessionMessage.result(id, outcome, minutes, maxOf(id, endedAt)))
-            }
-            sendSessionEnded(getApplication(), payload)
+        PhoneBridgeManager.enqueue(prefs, edit, result)
+        if (!edit.commit()) Log.e(TAG, "Could not save session outcome")
+        session = null
+        val ended = SessionMessage.ended(open.id, outcome, open.revision + 1, endedAt)
+        // Android may freeze the app soon after the service is gone, so it stays until the phone's copy is stored.
+        PhoneBridgeManager.flush(getApplication(), prefs, idle = true, ended = ended) {
+            if (session == null) FocusTimerService.stop(getApplication())
         }
     }
 
-    /** The screen is gone for good, and the timer with it. Without this the phone would keep
-     * watching your apps until the planned end. Does nothing when no session is open. */
     override fun onCleared() {
+        val now = clock()
+        if (!settleIfDue(now)) session?.let { finish(it, SessionMessage.Outcome.CANCELLED, now.wall) }
         super.onCleared()
-        stopTimer()
-        endPhoneSession(SessionMessage.Outcome.CANCELLED)
-        OngoingActivityManager.stopOngoingActivity(getApplication())
     }
 }

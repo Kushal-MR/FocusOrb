@@ -13,7 +13,11 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class BatchRequestLimitsTest {
     private static final String BATCH = "{\"batchId\":\"56361950-ce68-4867-aaae-0a301af80d7e\",\"items\":[%s]}";
@@ -29,7 +33,7 @@ class BatchRequestLimitsTest {
     private String reject(int limit, String body, boolean knownLength, int status) throws Exception {
         var writer = mock(BatchWriter.class);
         try (var factory = Validation.buildDefaultValidatorFactory()) {
-            var mvc = MockMvcBuilders.standaloneSetup(new BatchController(factory.getValidator(), writer, limit))
+            var mvc = MockMvcBuilders.standaloneSetup(new BatchController(factory, writer, limit))
                     .setControllerAdvice(new ApiErrors()).build();
             var result = mvc.perform(context -> {
                 var request = new MockHttpServletRequest(context, "POST", "/api/v1/batches") {
@@ -65,6 +69,28 @@ class BatchRequestLimitsTest {
         String stages = "{}" + ",{}".repeat(350_000);
         reject(2_097_152, "{\"batchId\":\"7dc47440-252e-4c4b-a1b9-54d677540fcb\",\"items\":[{\"type\":"
                 + "\"hc_sleep_upsert\",\"stages\":[" + stages + "]}]}", true, 400);
+    }
+
+    @Test
+    void manyInvalidSamplesStopAtAnIndexedFieldError() throws Exception {
+        String record = HR.formatted("{}" + ",{}".repeat(9_999));
+        String body = BATCH.formatted(String.join(",", Collections.nCopies(5, record)));
+        var writer = mock(BatchWriter.class);
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var mvc = MockMvcBuilders.standaloneSetup(new BatchController(factory, writer, 2_097_152))
+                    .setControllerAdvice(new ApiErrors())
+                    .defaultRequest(post("/api/v1/batches").requestAttr(DeviceAuthentication.DEVICE_ID, 1L)
+                            .contentType(MediaType.APPLICATION_JSON)).build();
+            org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5), () -> {
+                var result = mvc.perform(post("/api/v1/batches").content(body))
+                        .andExpect(status().isBadRequest()).andReturn();
+                assertThat(result.getResponse().getContentAsString()).contains("items[0].samples[0].");
+            });
+            verifyNoInteractions(writer);
+            String valid = HR.formatted(SAMPLE.formatted("2026-12-01T00:00:00Z"));
+            mvc.perform(post("/api/v1/batches").content(BATCH.formatted(valid))).andExpect(status().isOk());
+            verify(writer).apply(eq(1L), any(), any());
+        }
     }
 
     @Test

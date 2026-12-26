@@ -42,6 +42,8 @@ The archive holds sleep times, heart rate, focus sessions and which apps distrac
 | The server owns its own tables, so a server bug could change the schema | Separate database roles need testing on the real laptop |
 | While FocusOrb is stopped, another program on the laptop could take port 8090 and receive the phone's token | Needs malware already running there. The fix is a port below 1024, together with `tailscale serve` |
 | Pressing Retry on an old parked batch can hide a record that was rewritten since | Rare, the data stays in the database, and the next rewrite shows it again |
+| An upload authenticated before revocation can still finish | The next request is blocked. A second check would need to run inside the write transaction |
+| Reusing one Health Connect ID across record types can block a later deletion | This needs an inconsistent upload. Deletes already reject the wrong type |
 | One rejected item parks the whole batch with it | Nothing is lost and Sync shows it. Splitting the batch is planned |
 | A holder of the upload token can add false data | Data cannot be proven true. Revoke the token and restore a backup |
 | If the laptop's clock is more than a day behind, uploads are parked | Visible under Sync, and Retry sends them again |

@@ -56,50 +56,76 @@ object SessionHistoryStore {
         return WeekSummary(completed.size, completed.sumOf { it.plannedMinutes }, week.sumOf { it.distractions })
     }
 
-    fun onSessionStarted(context: Context, sessionId: Long, plannedMinutes: Int) {
-        val box = box(context)
-        val queued = box.transaction {
-            val existing = box.dao.session(sessionId)
-            if (existing != null) {
-                if (existing.endedAt == null) box.dao.save(existing.copy(pause = null))
-                return@transaction false
-            }
-            var queued = false
-            for (old in box.dao.openSessions()) {
-                // A pause is the last observed active boundary. Otherwise the new
-                // watch start is the first evidence the previous session ended.
-                queued = close(box, old, Outcome.UNFINISHED, old.pause ?: sessionId) || queued
-            }
-            val offset = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(sessionId))
-            box.dao.save(Session(sessionUuid(sessionId), sessionId, offset.totalSeconds, plannedMinutes))
-            queued
-        }
-        if (queued) SyncWork.send(context)
+    private const val GUESS_SENT = "guess_sent"
+
+    internal fun offsetAt(id: Long, watch: Int?): Int =
+        watch?.takeIf { it in -64_800..64_800 }
+            ?: ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(id)).totalSeconds
+
+    /** A guess can be corrected by a resume or by the watch's final word. */
+    internal fun reopen(row: Session): Session? = when {
+        row.endedAt == null -> row
+        row.outcome?.let(Outcome::valueOf)?.isGuess == true -> row.copy(endedAt = null, outcome = null)
+        else -> null
     }
 
-    fun onPause(context: Context, id: Long) {
+    fun onSessionStarted(context: Context, sessionId: Long, plannedMinutes: Int, offsetSeconds: Int?,
+                         pausedAt: Long? = null): Boolean {
+        val box = box(context)
+        var queued = false
+        val accepted = box.transaction {
+            val existing = box.dao.session(sessionId)
+            val row = if (existing == null) {
+                Session(sessionUuid(sessionId), sessionId, offsetAt(sessionId, offsetSeconds), plannedMinutes)
+            } else reopen(existing) ?: return@transaction false
+            queued = closeOthers(box, sessionId)
+            // Rows closed by an older app already queued their guess without writing the marker.
+            if (existing?.endedAt != null) box.dao.save(Status(GUESS_SENT, sessionId.toString()))
+            box.dao.save(row.copy(pause = pausedAt))
+            true
+        }
+        if (queued) SyncWork.send(context)
+        return accepted
+    }
+
+    /** A newer session has begun, so the ones before it are over. A pause is the last thing known about an old one. */
+    private fun closeOthers(box: Outbox, sessionId: Long): Boolean =
+        box.dao.openSessions().filter { it.startedAt != sessionId }
+            .map { close(box, it, Outcome.UNFINISHED, it.pause ?: sessionId) }.any { it }
+
+    fun closeOthers(context: Context, sessionId: Long) {
+        val box = box(context)
+        if (box.transaction { closeOthers(box, sessionId) }) SyncWork.send(context)
+    }
+
+    fun onPause(context: Context, id: Long, pausedAt: Long) {
         val box = box(context)
         box.transaction {
             box.dao.session(id)?.takeIf { it.endedAt == null && it.pause == null }?.let {
-                box.dao.save(it.copy(pause = System.currentTimeMillis()))
+                box.dao.save(it.copy(pause = pausedAt))
             }
         }
     }
 
-    fun onDistraction(context: Context, sessionId: Long, packageName: String) {
+    fun onDistraction(context: Context, sessionId: Long, packageName: String): Boolean {
         val box = box(context)
-        box.transaction {
-            val row = box.dao.session(sessionId) ?: return@transaction
-            if (row.endedAt != null || row.pause != null) return@transaction
+        return box.transaction {
+            val row = box.dao.session(sessionId) ?: return@transaction false
+            if (row.endedAt != null || row.pause != null || !SessionStateStore.monitoring(context, sessionId)) return@transaction false
             val apps = JSONObject(row.apps)
             apps.put(packageName, apps.optInt(packageName) + 1)
             box.dao.save(row.copy(hits = row.hits + 1, apps = apps.toString()))
+            true
         }
     }
 
     fun onSessionEnded(context: Context, sessionId: Long, outcome: Outcome, end: Long = System.currentTimeMillis()) {
         val box = box(context)
-        val queued = box.transaction { box.dao.session(sessionId)?.let { close(box, it, outcome, end) } ?: false }
+        val queued = box.transaction {
+            val row = box.dao.session(sessionId) ?: return@transaction false
+            val open = if (outcome.isGuess) row else reopen(row) ?: return@transaction false
+            close(box, open, outcome, end)
+        }
         if (queued) SyncWork.send(context)
     }
 
@@ -113,7 +139,7 @@ object SessionHistoryStore {
             else -> Outcome.CANCELLED
         }
         val queued = box.transaction {
-            val offset = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(result.sessionId)).totalSeconds
+            val offset = offsetAt(result.sessionId, result.offsetSeconds)
             toSettle(box.dao.session(result.sessionId), result, offset)?.let { close(box, it, outcome, result.endedAt) } ?: false
         }
         if (queued) SyncWork.send(context)
@@ -122,16 +148,19 @@ object SessionHistoryStore {
     /** The row to close with the watch's outcome, or null when the real outcome is already known. */
     internal fun toSettle(row: Session?, result: SessionMessage.Result, offset: Int): Session? = when {
         row == null -> Session(sessionUuid(result.sessionId), result.sessionId, offset, result.plannedMinutes)
-        row.endedAt == null -> row
-        row.outcome?.let(Outcome::valueOf)?.isGuess == true -> row.copy(endedAt = null, outcome = null)
-        else -> null
+        else -> reopen(row)
     }
+
+    internal fun shouldQueue(row: Session, outcome: Outcome, guessSent: String?): Boolean =
+        row.minutes > 0 && (!outcome.isGuess || guessSent != row.startedAt.toString())
 
     internal fun close(box: Outbox, row: Session, outcome: Outcome, end: Long): Boolean {
         if (row.endedAt != null) return false
         val ended = maxOf(end, row.startedAt)
         box.dao.save(row.copy(endedAt = ended, outcome = outcome.name))
-        if (row.minutes <= 0) return false // Legacy watches sent no planned length.
+        val guessSent = if (outcome.isGuess) box.dao.status(GUESS_SENT) else null
+        if (!shouldQueue(row, outcome, guessSent)) return false
+        if (outcome.isGuess) box.dao.save(Status(GUESS_SENT, row.startedAt.toString()))
         box.enqueue(Wire.focus(row.startedAt, ended, row.offset, row.minutes,
             outcome, row.hits, JSONObject(row.apps)), "event")
         return true

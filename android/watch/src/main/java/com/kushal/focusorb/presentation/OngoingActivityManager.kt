@@ -1,15 +1,16 @@
 package com.kushal.focusorb.presentation
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
-import com.kushal.focusorb.R
 
 /**
  * OngoingActivityManager — The VIP Pass for Ambient Mode on Wear OS 3+
@@ -22,10 +23,10 @@ import com.kushal.focusorb.R
  * [OngoingActivity] to it. This signals the OS to respect our ambient state.
  */
 object OngoingActivityManager {
-    private const val NOTIFICATION_ID = 1001
+    const val NOTIFICATION_ID = 1001
     private const val CHANNEL_ID = "focus_session_channel"
 
-    fun startOngoingActivity(context: Context) {
+    fun notification(context: Context): Notification {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // 1. Create the Notification Channel (Required on Android O+)
@@ -44,7 +45,8 @@ object OngoingActivityManager {
         // 2. Create the Intent that brings our app back to the foreground.
         // It must reuse the open screen: the timer lives there, so starting
         // a new one (CLEAR_TASK) would throw the running session away.
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: Intent(context, MainActivity::class.java)).apply {
             action = Intent.ACTION_MAIN
             addCategory(Intent.CATEGORY_LAUNCHER)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -75,8 +77,16 @@ object OngoingActivityManager {
             .build()
             .apply(context)
 
-        // 5. Post the Notification
-        notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
+        return notificationBuilder.build()
+    }
+
+    fun post(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        try {
+            manager.notify(NOTIFICATION_ID, notification(context))
+        } catch (e: SecurityException) {
+            Log.w("FocusTimer", "Notification refused", e)
+        }
     }
 
     fun stopOngoingActivity(context: Context) {
