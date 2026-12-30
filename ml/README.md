@@ -2,7 +2,7 @@
 
 Python. Two separate questions, two separate pieces of work.
 
-**Status:** not started — Milestone 6.
+**Status:** started. `walch.py` reads the dataset (needs NumPy). Next: plot one person's heart rate against their sleep stages.
 
 ## 1. Sleep stages from heart rate
 OHealth writes sleep start/end times to Health Connect but no stages, so stages are estimated from heart rate alone.
